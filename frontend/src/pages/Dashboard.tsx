@@ -12,6 +12,7 @@ import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { toArray } from '../lib/format';
 import { useBook } from '../context/BookContext';
+import { useBookReady } from '../hooks/useBookReady';
 
 const { Text } = Typography;
 
@@ -30,6 +31,7 @@ const EMPTY_STATS: DashboardStats = {
 export default function Dashboard() {
   const navigate = useNavigate();
   const { bookId, book, books } = useBook();
+  const bookReady = useBookReady();
   const [stats, setStats] = useState<DashboardStats>(EMPTY_STATS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -88,6 +90,7 @@ export default function Dashboard() {
             <Button
               type="primary"
               icon={<PlusOutlined />}
+              disabled={!bookReady}
               onClick={() => navigate('/vouchers')}
             >
               录入凭证

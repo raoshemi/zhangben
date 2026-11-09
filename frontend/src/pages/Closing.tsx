@@ -17,6 +17,7 @@ import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { useBook } from '../context/BookContext';
 import { useRole } from '../hooks/useRole';
+import { useBookReady } from '../hooks/useBookReady';
 import { errorMessage } from '../lib/format';
 
 const { Text } = Typography;
@@ -38,6 +39,7 @@ const ACTION_LABEL: Record<'profit-transfer' | 'close' | 'reopen', string> = {
 export default function Closing() {
   const { books, bookId, setBookId, loading: booksLoading } = useBook();
   const { isReadOnly, canRunClosing } = useRole();
+  const bookReady = useBookReady();
 
   const [periods, setPeriods] = useState<PeriodRow[]>([]);
   const [loading, setLoading] = useState(false);
@@ -114,7 +116,7 @@ export default function Closing() {
             <Tooltip title={closed ? '该期间已结账，需先反结账' : '将损益类科目余额转入本年利润'}>
               <Button
                 size="small"
-                disabled={closed || !canRunClosing}
+                disabled={closed || (!canRunClosing || !bookReady)}
                 loading={acting === row.period}
                 onClick={() => void act(row.period, 'profit-transfer')}
               >
@@ -127,13 +129,13 @@ export default function Closing() {
               okText="确认结账"
               cancelText="取消"
               onConfirm={() => void act(row.period, 'close')}
-              disabled={closed || !canRunClosing}
+              disabled={closed || (!canRunClosing || !bookReady)}
             >
-              <Tooltip title={!canRunClosing ? '仅系统管理员可执行结账' : undefined}>
+              <Tooltip title={(!canRunClosing || !bookReady) ? '仅系统管理员可执行结账' : undefined}>
                 <Button
                   size="small"
                   type="primary"
-                  disabled={closed || !canRunClosing}
+                  disabled={closed || (!canRunClosing || !bookReady)}
                   loading={acting === row.period}
                 >
                   结账
@@ -146,12 +148,12 @@ export default function Closing() {
               okText="确认反结账"
               cancelText="取消"
               onConfirm={() => void act(row.period, 'reopen')}
-              disabled={!closed || !canRunClosing}
+              disabled={!closed || (!canRunClosing || !bookReady)}
             >
               <Button
                 size="small"
                 danger
-                disabled={!closed || !canRunClosing}
+                disabled={!closed || (!canRunClosing || !bookReady)}
                 loading={acting === row.period}
               >
                 反结账

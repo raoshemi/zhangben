@@ -239,6 +239,11 @@ test.describe('回归验证', () => {
     await expect(page.getByRole('heading', { name: '期初余额' })).toBeVisible();
     expect(await page.getByText('尚未创建账套').count()).toBeLessThanOrEqual(1);
     await expect(page.locator('main').getByText('暂无明细科目')).toBeVisible();
+    // 3.5) 账套相关操作按钮应禁用，而不是点下去报错
+    await gotoMenu(page, '凭证管理');
+    await expect(
+      page.getByRole('button', { name: /新增凭证/ }),
+    ).toBeDisabled();
     // 4) 跳到账套管理后，系统设置自动展开且账套管理高亮
     await gotoMenu(page, '账套管理');
     await expect(

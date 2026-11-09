@@ -20,6 +20,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { useBook } from '../context/BookContext';
+import { useBookReady } from '../hooks/useBookReady';
 import { useRole } from '../hooks/useRole';
 import { AUX_TYPE_LABEL, errorMessage, toArray } from '../lib/format';
 
@@ -41,6 +42,7 @@ const auxTypeOptions = Object.entries(AUX_TYPE_LABEL).map(([value, label]) => ({
 export default function Auxiliary() {
   const { books, bookId, setBookId, loading: booksLoading } = useBook();
   const { isReadOnly, canManageSettings } = useRole();
+  const bookReady = useBookReady();
 
   const [auxType, setAuxType] = useState<string>();
   const [keyword, setKeyword] = useState('');
@@ -134,9 +136,9 @@ export default function Auxiliary() {
               onConfirm={() => void remove(r.id)}
               okText="删除"
               cancelText="取消"
-              disabled={isReadOnly}
+              disabled={isReadOnly || !bookReady}
             >
-              <Button size="small" danger disabled={isReadOnly}>
+              <Button size="small" danger disabled={isReadOnly || !bookReady}>
                 删除
               </Button>
             </Popconfirm>
@@ -157,7 +159,7 @@ export default function Auxiliary() {
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                disabled={isReadOnly}
+                disabled={isReadOnly || !bookReady}
                 onClick={() => setOpen(true)}
               >
                 新增

@@ -19,6 +19,7 @@ import { PlusOutlined } from '@ant-design/icons';
 import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { useBook } from '../context/BookContext';
+import { useBookReady } from '../hooks/useBookReady';
 import { useRole } from '../hooks/useRole';
 import { errorMessage, toArray } from '../lib/format';
 
@@ -52,6 +53,7 @@ const categoryOptions = Object.entries(categoryLabel).map(([value, label]) => ({
 export default function CashFlow() {
   const { books, bookId, setBookId, loading: booksLoading } = useBook();
   const { isReadOnly } = useRole();
+  const bookReady = useBookReady();
 
   const [category, setCategory] = useState<string>();
   const [keyword, setKeyword] = useState('');
@@ -137,7 +139,7 @@ export default function CashFlow() {
               <Button
                 type="primary"
                 icon={<PlusOutlined />}
-                disabled={isReadOnly}
+                disabled={isReadOnly || !bookReady}
                 onClick={() => setOpen(true)}
               >
                 新增

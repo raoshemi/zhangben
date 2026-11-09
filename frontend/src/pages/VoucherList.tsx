@@ -21,6 +21,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { useBook } from '../context/BookContext';
+import { useBookReady } from '../hooks/useBookReady';
 import { useRole } from '../hooks/useRole';
 import { VOUCHER_STATUS, errorMessage } from '../lib/format';
 import VoucherEdit from './VoucherEdit';
@@ -53,6 +54,7 @@ function fmtDate(s?: string | null): string {
 
 export default function VoucherList() {
   const { books, bookId, setBookId, book, loading: booksLoading } = useBook();
+  const bookReady = useBookReady();
   const requireApproval = book?.requireApproval ?? false;
   const { canApprove, canPost, canVoid } = useRole();
 
@@ -291,7 +293,12 @@ export default function VoucherList() {
             >
               批量打印{selectedIds.length ? `（${selectedIds.length}）` : ''}
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setDrawerOpen(true)}>
+            <Button
+              type="primary"
+              icon={<PlusOutlined />}
+              disabled={!bookReady}
+              onClick={() => setDrawerOpen(true)}
+            >
               新增凭证
             </Button>
           </Space>

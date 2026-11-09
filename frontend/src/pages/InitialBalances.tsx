@@ -19,6 +19,7 @@ import api from '../api/client';
 import PageHeader from '../components/PageHeader';
 import { useBook } from '../context/BookContext';
 import { useRole } from '../hooks/useRole';
+import { useBookReady } from '../hooks/useBookReady';
 import {
   ACCOUNT_CATEGORY_LABEL,
   AUX_TYPE_LABEL,
@@ -65,6 +66,7 @@ const balanceAuxFlags = (a: Account) =>
 export default function InitialBalances() {
   const { bookId, book } = useBook();
   const { isReadOnly } = useRole();
+  const bookReady = useBookReady();
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [auxItems, setAuxItems] = useState<AuxItem[]>([]);
   const [amounts, setAmounts] = useState<Record<number, string>>({});
@@ -435,7 +437,7 @@ export default function InitialBalances() {
             type="primary"
             onClick={() => void save()}
             loading={saving}
-            disabled={isReadOnly || locked}
+            disabled={isReadOnly || locked || !bookReady}
           >
             保存期初
           </Button>
@@ -578,7 +580,7 @@ export default function InitialBalances() {
               type="primary"
               onClick={() => void save()}
               loading={saving}
-              disabled={isReadOnly || locked}
+              disabled={isReadOnly || locked || !bookReady}
             >
               保存期初
             </Button>

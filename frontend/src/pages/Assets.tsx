@@ -23,6 +23,7 @@ import dayjs, { Dayjs } from 'dayjs';
 import api from '../api/client';
 import { useRole } from '../hooks/useRole';
 import { useBook } from '../context/BookContext';
+import { useBookReady } from '../hooks/useBookReady';
 
 const { Title } = Typography;
 
@@ -75,6 +76,7 @@ interface AssetFormValues {
 
 export default function Assets() {
   const { isReadOnly } = useRole();
+  const bookReady = useBookReady();
   const { bookId, book } = useBook();
   const [assets, setAssets] = useState<Asset[]>([]);
   const [loading, setLoading] = useState(false);
@@ -284,7 +286,7 @@ export default function Assets() {
       width: 200,
       render: (_, r) => (
         <Space size="small">
-          <Button size="small" onClick={() => openEdit(r)} disabled={isReadOnly}>
+          <Button size="small" onClick={() => openEdit(r)} disabled={isReadOnly || !bookReady}>
             编辑
           </Button>
           <Button
@@ -292,7 +294,7 @@ export default function Assets() {
             type="primary"
             ghost
             onClick={() => openDepreciate(r)}
-            disabled={isReadOnly}
+            disabled={isReadOnly || !bookReady}
           >
             计提折旧
           </Button>
@@ -300,9 +302,9 @@ export default function Assets() {
             title="确认删除该固定资产？"
             description="已计提折旧的资产删除后不可恢复，建议改为停用。"
             onConfirm={() => removeAsset(r.id)}
-            disabled={isReadOnly}
+            disabled={isReadOnly || !bookReady}
           >
-            <Button size="small" danger disabled={isReadOnly}>
+            <Button size="small" danger disabled={isReadOnly || !bookReady}>
               删除
             </Button>
           </Popconfirm>
@@ -345,7 +347,7 @@ export default function Assets() {
                 type="primary"
                 icon={<PlusOutlined />}
                 onClick={openCreate}
-                disabled={isReadOnly}
+                disabled={isReadOnly || !bookReady}
               >
                 新增固定资产
               </Button>
