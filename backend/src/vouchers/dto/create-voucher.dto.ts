@@ -21,6 +21,8 @@ export const AUX_TYPES = [
   'department',
   'employee',
   'project',
+  'bank',
+  'inventory',
 ] as const;
 
 export class VoucherEntryAuxDto {

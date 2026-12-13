@@ -16,6 +16,17 @@ import {
 
 const zero = () => dec(0);
 
+/** 辅助类型中文名，用于报错提示 */
+const AUX_LABEL: Record<string, string> = {
+  customer: '客户',
+  supplier: '供应商',
+  department: '部门',
+  employee: '职员',
+  project: '项目',
+  bank: '银行账户',
+  inventory: '存货',
+};
+
 const lastDayOfPeriod = (period: string): Date => {
   const [y, m] = period.split('-').map(Number);
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -30,6 +41,7 @@ interface AccountLike {
   balanceSide: string;
   initialDebit?: Decimalish;
   initialCredit?: Decimalish;
+  auxFlags?: Prisma.JsonValue | null;
 }
 
 interface BalanceLike {
@@ -53,6 +65,15 @@ export class ClosingService {
     );
   }
 
+  /** 余额型辅助（排除「现金流量」——它是现金科目标记，不是余额维度） */
+  private balanceAuxTypes(account: {
+    auxFlags?: Prisma.JsonValue | null;
+  }): string[] {
+    const raw = account.auxFlags;
+    if (!Array.isArray(raw)) return [];
+    return raw.map((x) => String(x)).filter((x) => x !== 'cashflow');
+  }
+
   /** 期末损益结转：损益类科目余额转「本年利润」，生成一张 source=closing 的已记账凭证 */
   async profitTransfer(bookId: number, period: string, userId: number) {
     return this.prisma.$transaction(async (tx) => {
@@ -68,10 +89,14 @@ export class ClosingService {
       });
       if (existing) throw new BadRequestException('本期已执行损益结转');
 
+      const book = await tx.accountBook.findUnique({ where: { id: bookId } });
+      if (!book) throw new NotFoundException('账套不存在');
+
       const profitAccount = await tx.account.findFirst({
         where: { bookId, code: { in: ['4103', '3103'] } },
       });
       if (!profitAccount) throw new BadRequestException('未找到「本年利润」科目');
+      const profitAuxTypes = this.balanceAuxTypes(profitAccount);
 
       const pnlAccounts = await tx.account.findMany({
         where: { bookId, category: 'pnl' },
@@ -79,32 +104,122 @@ export class ClosingService {
       const accountMap = new Map<number, AccountLike>(
         pnlAccounts.map((a) => [a.id, a as AccountLike]),
       );
+      const pnlIds = pnlAccounts.map((a) => a.id);
+
+      const auxDefs = await tx.auxiliaryItem.findMany({ where: { bookId } });
+      const auxTypeById = new Map(auxDefs.map((a) => [a.id, a.auxType]));
+
       const balances = await tx.accountBalance.findMany({
-        where: { bookId, period, accountId: { in: pnlAccounts.map((a) => a.id) } },
+        where: { bookId, period, accountId: { in: pnlIds } },
       });
       const balMap = new Map(balances.map((b) => [b.accountId, b]));
 
-      // 收入（贷方余额）与费用（借方余额）归集
-      const incomeLines: { accountId: number; amount: Prisma.Decimal }[] = [];
-      const expenseLines: { accountId: number; amount: Prisma.Decimal }[] = [];
+      // 按「科目 + 辅助组合」归集本期发生额（来源：已记账凭证分录，而非科目级余额）
+      type Bucket = {
+        accountId: number;
+        auxItemIds: number[];
+        net: Prisma.Decimal;
+      };
+      const buckets = new Map<string, Bucket>();
+      const addBucket = (
+        accountId: number,
+        auxItemIds: number[],
+        delta: Prisma.Decimal,
+      ) => {
+        const sorted = [...auxItemIds].sort((x, y) => x - y);
+        const key = `${accountId}|${sorted.join(',')}`;
+        const b = buckets.get(key) ?? { accountId, auxItemIds: sorted, net: zero() };
+        b.net = b.net.plus(delta);
+        buckets.set(key, b);
+      };
+
+      const pnlEntries = await tx.voucherEntry.findMany({
+        where: {
+          accountId: { in: pnlIds },
+          voucher: { bookId, period, status: 'posted' },
+        },
+        include: { auxs: true },
+      });
+      for (const e of pnlEntries) {
+        addBucket(
+          e.accountId,
+          e.auxs.map((a) => a.auxiliaryItemId),
+          e.direction === 'debit' ? e.amount : e.amount.neg(),
+        );
+      }
+
+      // 期初只在建账首期计入：有辅助的按期初辅助明细，其余按科目期初余额
+      const firstPeriod = `${book.startDate.getUTCFullYear()}-${String(
+        book.startDate.getUTCMonth() + 1,
+      ).padStart(2, '0')}`;
+      if (period === firstPeriod) {
+        const openingAux = await tx.openingBalanceAux.findMany({
+          where: { bookId, accountId: { in: pnlIds } },
+        });
+        const auxSum = new Map<number, Prisma.Decimal>();
+        for (const o of openingAux) {
+          const net = dec(o.debit).minus(dec(o.credit));
+          addBucket(o.accountId, [o.auxItemId], net);
+          auxSum.set(o.accountId, (auxSum.get(o.accountId) ?? zero()).plus(net));
+        }
+        for (const a of pnlAccounts) {
+          const total = dec(a.initialDebit).minus(dec(a.initialCredit));
+          const rest = total.minus(auxSum.get(a.id) ?? zero());
+          if (!rest.isZero()) addBucket(a.id, [], rest);
+        }
+      }
+
+      // 辅助维度一致性：本年利润挂了辅助，则所有有余额的损益分录必须挂相同辅助
+      if (profitAuxTypes.length > 0) {
+        for (const b of buckets.values()) {
+          if (b.net.isZero()) continue;
+          const account = accountMap.get(b.accountId)!;
+          const flags = this.balanceAuxTypes(account);
+          for (const t of profitAuxTypes) {
+            if (!flags.includes(t)) {
+              throw new BadRequestException(
+                `「${account.code} ${account.name}」未开启「${AUX_LABEL[t] ?? t}」辅助核算，` +
+                  `与「本年利润」不一致，无法按辅助维度结转`,
+              );
+            }
+          }
+        }
+      }
+
+      // 收入（贷方余额）与费用（借方余额）归集（保留辅助组合）
+      const incomeLines: {
+        accountId: number;
+        auxItemIds: number[];
+        amount: Prisma.Decimal;
+      }[] = [];
+      const expenseLines: {
+        accountId: number;
+        auxItemIds: number[];
+        amount: Prisma.Decimal;
+      }[] = [];
       let totalIncome = zero();
       let totalExpense = zero();
 
-      for (const a of pnlAccounts) {
-        const net = this.netOfAccount(a as AccountLike, balMap.get(a.id));
+      for (const b of buckets.values()) {
+        if (b.net.isZero()) continue;
+        const a = accountMap.get(b.accountId)!;
         if (a.balanceSide === 'credit') {
-          // 贷方余额 = 收入
-          if (net.lt(0)) {
-            const amt = net.neg();
-            incomeLines.push({ accountId: a.id, amount: amt });
+          if (b.net.lt(0)) {
+            const amt = b.net.neg();
+            incomeLines.push({
+              accountId: b.accountId,
+              auxItemIds: b.auxItemIds,
+              amount: amt,
+            });
             totalIncome = totalIncome.plus(amt);
           }
-        } else {
-          // 借方余额 = 费用
-          if (net.gt(0)) {
-            expenseLines.push({ accountId: a.id, amount: net });
-            totalExpense = totalExpense.plus(net);
-          }
+        } else if (b.net.gt(0)) {
+          expenseLines.push({
+            accountId: b.accountId,
+            auxItemIds: b.auxItemIds,
+            amount: b.net,
+          });
+          totalExpense = totalExpense.plus(b.net);
         }
       }
 
@@ -114,50 +229,72 @@ export class ClosingService {
 
       const netProfit = totalIncome.minus(totalExpense);
 
-      // 凭证分录：借收入、贷费用、本年利润取净额
+      // 辅助组合净额（收入 - 费用），用于按维度分别结转到本年利润
+      const comboNet = new Map<
+        string,
+        { auxItemIds: number[]; net: Prisma.Decimal }
+      >();
+      const bumpCombo = (auxItemIds: number[], delta: Prisma.Decimal) => {
+        const sorted = [...auxItemIds].sort((x, y) => x - y);
+        const key = sorted.join(',');
+        const c = comboNet.get(key) ?? { auxItemIds: sorted, net: zero() };
+        c.net = c.net.plus(delta);
+        comboNet.set(key, c);
+      };
+      for (const l of incomeLines) bumpCombo(l.auxItemIds, l.amount);
+      for (const l of expenseLines) bumpCombo(l.auxItemIds, l.amount.neg());
+
+      // 凭证分录：借收入、贷费用、本年利润取净额，均携带辅助维度
       let lineNo = 1;
-      const entryCreate: {
-        lineNo: number;
-        summary: string;
-        accountId: number;
-        direction: string;
-        amount: Prisma.Decimal;
-      }[] = [];
+      const entryCreate: Prisma.VoucherEntryCreateWithoutVoucherInput[] = [];
+      const pushEntry = (
+        accountId: number,
+        direction: 'debit' | 'credit',
+        amount: Prisma.Decimal,
+        auxItemIds: number[],
+      ) => {
+        entryCreate.push({
+          lineNo: lineNo++,
+          summary: '期末结转损益',
+          account: { connect: { id: accountId } },
+          direction,
+          amount,
+          ...(auxItemIds.length
+            ? {
+                auxs: {
+                  create: auxItemIds.map((id) => ({
+                    auxType: auxTypeById.get(id) ?? '',
+                    auxiliaryItemId: id,
+                  })),
+                },
+              }
+            : {}),
+        });
+      };
       for (const l of incomeLines) {
-        entryCreate.push({
-          lineNo: lineNo++,
-          summary: '期末结转损益',
-          accountId: l.accountId,
-          direction: 'debit',
-          amount: l.amount,
-        });
-      }
-      if (netProfit.lt(0)) {
-        entryCreate.push({
-          lineNo: lineNo++,
-          summary: '期末结转损益',
-          accountId: profitAccount.id,
-          direction: 'debit',
-          amount: netProfit.neg(),
-        });
+        pushEntry(l.accountId, 'debit', l.amount, l.auxItemIds);
       }
       for (const l of expenseLines) {
-        entryCreate.push({
-          lineNo: lineNo++,
-          summary: '期末结转损益',
-          accountId: l.accountId,
-          direction: 'credit',
-          amount: l.amount,
-        });
+        pushEntry(l.accountId, 'credit', l.amount, l.auxItemIds);
       }
-      if (netProfit.gt(0)) {
-        entryCreate.push({
-          lineNo: lineNo++,
-          summary: '期末结转损益',
-          accountId: profitAccount.id,
-          direction: 'credit',
-          amount: netProfit,
-        });
+      if (profitAuxTypes.length > 0) {
+        // 本年利润按辅助维度分别结转（与金蝶「按核算项目结转」一致）
+        for (const c of comboNet.values()) {
+          if (c.net.isZero()) continue;
+          pushEntry(
+            profitAccount.id,
+            c.net.gt(0) ? 'credit' : 'debit',
+            c.net.abs(),
+            c.auxItemIds,
+          );
+        }
+      } else if (!netProfit.isZero()) {
+        pushEntry(
+          profitAccount.id,
+          netProfit.gt(0) ? 'credit' : 'debit',
+          netProfit.abs(),
+          [],
+        );
       }
 
       const last = await tx.voucher.findFirst({
@@ -183,28 +320,37 @@ export class ClosingService {
         include: { entries: true },
       });
 
-      // 更新 AccountBalance：损益科目归零、本年利润入账
+      // 更新 AccountBalance（科目级合计）：损益科目归零、本年利润入账
       const affected = new Map<
         number,
         { extraDebit: Prisma.Decimal; extraCredit: Prisma.Decimal }
       >();
-      for (const l of incomeLines) {
-        const e = affected.get(l.accountId) ?? { extraDebit: zero(), extraCredit: zero() };
-        e.extraDebit = e.extraDebit.plus(l.amount);
-        affected.set(l.accountId, e);
-      }
-      for (const l of expenseLines) {
-        const e = affected.get(l.accountId) ?? { extraDebit: zero(), extraCredit: zero() };
-        e.extraCredit = e.extraCredit.plus(l.amount);
-        affected.set(l.accountId, e);
-      }
-      const pe = affected.get(profitAccount.id) ?? {
-        extraDebit: zero(),
-        extraCredit: zero(),
+      const bumpAffected = (
+        accountId: number,
+        extraDebit: Prisma.Decimal,
+        extraCredit: Prisma.Decimal,
+      ) => {
+        const e = affected.get(accountId) ?? {
+          extraDebit: zero(),
+          extraCredit: zero(),
+        };
+        e.extraDebit = e.extraDebit.plus(extraDebit);
+        e.extraCredit = e.extraCredit.plus(extraCredit);
+        affected.set(accountId, e);
       };
-      if (netProfit.lt(0)) pe.extraDebit = pe.extraDebit.plus(netProfit.neg());
-      if (netProfit.gt(0)) pe.extraCredit = pe.extraCredit.plus(netProfit);
-      affected.set(profitAccount.id, pe);
+      for (const l of incomeLines) bumpAffected(l.accountId, l.amount, zero());
+      for (const l of expenseLines) bumpAffected(l.accountId, zero(), l.amount);
+      if (profitAuxTypes.length > 0) {
+        for (const c of comboNet.values()) {
+          if (c.net.isZero()) continue;
+          if (c.net.gt(0)) bumpAffected(profitAccount.id, zero(), c.net);
+          else bumpAffected(profitAccount.id, c.net.neg(), zero());
+        }
+      } else if (netProfit.lt(0)) {
+        bumpAffected(profitAccount.id, netProfit.neg(), zero());
+      } else if (netProfit.gt(0)) {
+        bumpAffected(profitAccount.id, zero(), netProfit);
+      }
 
       const profitBalance = await tx.accountBalance.findUnique({
         where: {

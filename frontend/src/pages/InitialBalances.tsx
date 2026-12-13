@@ -6,6 +6,7 @@ import {
   Collapse,
   Empty,
   Input,
+  Modal,
   Segmented,
   Space,
   Table,
@@ -77,6 +78,8 @@ export default function InitialBalances() {
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [locked, setLocked] = useState(false);
+  /** 当前打开「辅助核算初始余额」弹窗的科目 */
+  const [auxTarget, setAuxTarget] = useState<Account | null>(null);
   const [error, setError] = useState<string>();
 
   const load = async () => {
@@ -324,7 +327,7 @@ export default function InitialBalances() {
       }));
 
     return (
-      <div style={{ padding: '4px 0 4px 32px' }}>
+      <div style={{ padding: '4px 0' }}>
         <Space style={{ marginBottom: 6 }} wrap>
           <Typography.Text type="secondary">
             辅助明细合计：借 {fmtMoney(s.debit / 100)} / 贷 {fmtMoney(s.credit / 100)}
@@ -423,6 +426,18 @@ export default function InitialBalances() {
         );
       },
     },
+    {
+      title: '操作',
+      key: 'op',
+      width: 110,
+      align: 'center' as const,
+      render: (_, r) =>
+        isAuxAccount(r) ? (
+          <Button size="small" type="link" onClick={() => setAuxTarget(r)}>
+            录入明细
+          </Button>
+        ) : null,
+    },
   ];
 
   return (
@@ -494,7 +509,7 @@ export default function InitialBalances() {
             折叠全部
           </Button>
           <Typography.Text type="secondary">
-            往来类科目（应收/应付等）点左侧三角展开，按客户/供应商录明细
+            挂了辅助核算的科目，点右侧「录入明细」按辅助项录入初始余额
           </Typography.Text>
         </Space>
 
@@ -533,10 +548,6 @@ export default function InitialBalances() {
                     columns={columns}
                     loading={loading}
                     pagination={false}
-                    expandable={{
-                      rowExpandable: (r) => isAuxAccount(r),
-                      expandedRowRender: (r) => renderAuxExpanded(r),
-                    }}
                   />
                 ),
               }))}
@@ -592,6 +603,29 @@ export default function InitialBalances() {
           </Space>
         </Space>
       </Card>
+
+      {/* 对齐金蝶：辅助核算科目的期初按「科目 + 辅助明细」在弹窗中录入 */}
+      <Modal
+        title={
+          auxTarget
+            ? `辅助核算初始余额：${auxTarget.code} ${auxTarget.name}`
+            : '辅助核算初始余额'
+        }
+        open={auxTarget != null}
+        onCancel={() => setAuxTarget(null)}
+        width={620}
+        destroyOnHidden
+        footer={
+          <Space>
+            <Button onClick={() => setAuxTarget(null)}>关闭</Button>
+            <Button type="primary" onClick={() => void save()} loading={saving}>
+              保存期初
+            </Button>
+          </Space>
+        }
+      >
+        {auxTarget && renderAuxExpanded(auxTarget)}
+      </Modal>
     </div>
   );
 }

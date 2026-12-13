@@ -169,7 +169,6 @@ export class CreateAuxiliaryDto {
     'employee',
     'project',
     'bank',
-    'asset',
     'inventory',
   ])
   auxType: string;

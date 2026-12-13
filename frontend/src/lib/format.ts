@@ -44,7 +44,6 @@ export const AUX_TYPE_LABEL: Record<string, string> = {
   employee: '职员',
   project: '项目',
   bank: '银行账户',
-  asset: '固定资产',
   inventory: '存货',
 };
 
@@ -60,7 +59,6 @@ export const ACCOUNT_AUX_OPTIONS: { value: string; label: string }[] = [
   { value: 'employee', label: '职员' },
   { value: 'project', label: '项目' },
   { value: 'bank', label: '银行账户' },
-  { value: 'asset', label: '固定资产' },
   { value: 'inventory', label: '存货' },
 ];
 

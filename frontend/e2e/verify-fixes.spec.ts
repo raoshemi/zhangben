@@ -200,15 +200,15 @@ test.describe('回归验证', () => {
     expect(await page.locator('tbody tr[data-row-key]').count()).toBeGreaterThan(10);
   });
 
-  test('期初余额：往来科目可展开（辅助核算明细）', async ({ page }) => {
+  test('期初余额：辅助核算科目可录入明细（弹窗）', async ({ page }) => {
     await login(page, 'admin', 'admin123');
     await gotoMenu(page, '期初余额');
     const arRow = page
       .locator('tbody tr[data-row-key]')
       .filter({ hasText: '应收账款' })
       .first();
-    await arRow.locator('.ant-table-row-expand-icon').click();
-    // 展开后要么显示辅助明细子表，要么提示先去建辅助核算项
+    await arRow.getByRole('button', { name: /录入明细/ }).click();
+    // 弹窗里要么显示辅助明细录入表，要么提示先去建辅助核算项
     await expect(
       page.getByText(/辅助明细合计|还没有「客户」辅助核算项/).first(),
     ).toBeVisible({ timeout: 8000 });
@@ -283,7 +283,7 @@ test.describe('回归验证', () => {
     await expect(page.getByText(/打印日期/)).toBeVisible();
   });
 
-  test('会计科目可设置辅助核算（含银行账户/固定资产）', async ({ page }) => {
+  test('会计科目可设置辅助核算（含银行账户）', async ({ page }) => {
     await login(page, 'admin', 'admin123');
     await gotoMenu(page, '会计科目');
     const row = page.locator('tbody tr[data-row-key]').first();
@@ -291,7 +291,6 @@ test.describe('回归验证', () => {
     await expect(page.getByText(/设置辅助核算/)).toBeVisible();
     const modal = page.locator('.ant-modal').filter({ hasText: '设置辅助核算' });
     await expect(modal.getByText('银行账户')).toBeVisible();
-    await expect(modal.getByText('固定资产', { exact: true })).toBeVisible();
     await modal.getByRole('button', { name: /取\s*消/ }).click();
   });
 
