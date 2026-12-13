@@ -15,6 +15,11 @@ export interface Account {
   /** 该科目启用的辅助核算类型，如 ['cashflow'] / ['customer','department'] */
   auxFlags: string[];
   isActive?: boolean;
+  isQuantity?: boolean;
+  unit?: string | null;
+  isForeign?: boolean;
+  currencyCode?: string | null;
+  mnemonic?: string | null;
 }
 
 export interface AccountsState {
@@ -42,6 +47,11 @@ export function normalizeAccount(raw: any): Account {
       ? (raw.auxFlags as unknown[]).map(String)
       : [],
     isActive: raw?.isActive,
+    isQuantity: !!raw?.isQuantity,
+    unit: raw?.unit ?? null,
+    isForeign: !!raw?.isForeign,
+    currencyCode: raw?.currencyCode ?? null,
+    mnemonic: raw?.mnemonic ?? null,
   };
 }
 

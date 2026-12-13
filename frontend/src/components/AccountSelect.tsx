@@ -28,6 +28,8 @@ export interface AccountSelectProps {
   autoFocus?: boolean;
   onlyLeaf?: boolean;
   showCategory?: boolean;
+  /** 隐藏已停用科目（当前已选中的停用科目仍保留，避免回显成裸 id） */
+  hideInactive?: boolean;
   onEnter?: () => void;
 }
 
@@ -53,12 +55,14 @@ export default function AccountSelect({
   autoFocus,
   onlyLeaf = true,
   showCategory = false,
+  hideInactive = false,
   onEnter,
 }: AccountSelectProps) {
   const options = useMemo<AccountOption[]>(
     () =>
       accounts
         .filter((a) => (onlyLeaf ? a.isLeaf : true))
+        .filter((a) => !hideInactive || a.isActive !== false || a.id === value)
         .map((a) => ({
           value: a.id,
           label: `${a.code} ${a.name}`,
@@ -66,7 +70,7 @@ export default function AccountSelect({
           name: a.name,
           category: a.category,
         })),
-    [accounts, onlyLeaf],
+    [accounts, onlyLeaf, hideInactive, value],
   );
 
   return (

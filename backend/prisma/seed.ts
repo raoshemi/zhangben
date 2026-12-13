@@ -7,6 +7,10 @@ import {
   SeedAccount,
 } from '../src/shared/account-chart';
 import { buildPeriods } from '../src/shared/periods';
+import {
+  ensureBaseCurrency,
+  ensureSystemAuxCategories,
+} from '../src/auxiliary/auxiliary.service';
 
 const prisma = new PrismaClient();
 
@@ -110,6 +114,9 @@ async function main() {
         data: buildPeriods(b.id, b.startDate, b.endDate),
       });
     }
+    // 辅助核算系统类别 + 本位币（幂等）
+    await ensureSystemAuxCategories(prisma, b.id);
+    await ensureBaseCurrency(prisma, b.id);
   }
 
   console.log('Seed 完成');

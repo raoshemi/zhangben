@@ -72,7 +72,7 @@ function makePrisma() {
     auxiliaryItem: {
       findMany: jest.fn().mockResolvedValue([]),
     },
-    openingBalanceAux: {
+    openingBalanceLine: {
       findMany: jest.fn().mockResolvedValue([]),
     },
     voucher: {

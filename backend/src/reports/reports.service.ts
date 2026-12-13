@@ -209,6 +209,26 @@ export class ReportsService {
       debit.set(e.accountId, (debit.get(e.accountId) ?? new Decimal(0)).plus(d));
       credit.set(e.accountId, (credit.get(e.accountId) ?? new Decimal(0)).plus(c));
     }
+    // 年中建账：区间覆盖建账期且从当年年初起算时，计入期初录入的「本年累计」（金蝶利润表本年累计口径）
+    const book = await this.prisma.accountBook.findUnique({
+      where: { id: bookId },
+      select: { startDate: true },
+    });
+    if (book?.startDate) {
+      const first = `${book.startDate.getUTCFullYear()}-${String(
+        book.startDate.getUTCMonth() + 1,
+      ).padStart(2, '0')}`;
+      const coversYearStart =
+        start <= first && end >= first && start.slice(0, 4) === first.slice(0, 4);
+      if (coversYearStart && book.startDate.getUTCMonth() !== 0) {
+        for (const a of accounts) {
+          const yd = a.yearDebit ?? new Decimal(0);
+          const yc = a.yearCredit ?? new Decimal(0);
+          if (!yd.isZero()) debit.set(a.id, (debit.get(a.id) ?? new Decimal(0)).plus(yd));
+          if (!yc.isZero()) credit.set(a.id, (credit.get(a.id) ?? new Decimal(0)).plus(yc));
+        }
+      }
+    }
     return accounts.map((a) => ({
       code: a.code,
       name: a.name,

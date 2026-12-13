@@ -53,17 +53,21 @@ model AccountBook {
   isActive           Boolean   @default(true) @map("is_active")
   // false=单人模式：草稿可直接记账（跳过提交/审核）；true=多人模式：须审核后记账
   requireApproval    Boolean   @default(false) @map("require_approval")
+  // 科目编码规则（各级长度，金蝶默认 4-2-2-2）
+  codeRule           String    @default("4-2-2-2") @map("code_rule") @db.VarChar(30)
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   accounts        Account[]
+  auxCategories   AuxCategory[]
   auxiliaryItems  AuxiliaryItem[]
+  currencies      Currency[]
   cashFlowItems   CashFlowItem[]
   vouchers        Voucher[]
   balances        AccountBalance[]
   periods         Period[]
   assets          Asset[]
   reportTemplates ReportTemplate[]
-  openingAux      OpeningBalanceAux[]
+  openingLines    OpeningBalanceLine[]
 
   @@map("account_book")
 }
@@ -84,55 +88,114 @@ model Account {
   isLeaf        Boolean  @default(true) @map("is_leaf")
   auxFlags      Json?    @map("aux_flags") // ["customer","supplier","department","employee","project","bank","asset","inventory","cashflow"]
   isQuantity    Boolean  @default(false) @map("is_quantity")
+  unit          String?  @db.VarChar(20) // 数量核算计量单位
   isForeign     Boolean  @default(false) @map("is_foreign")
+  currencyCode  String?  @map("currency_code") @db.VarChar(3) // 外币核算币别
+  mnemonic      String?  @db.VarChar(50) // 助记码
   initialDebit  Decimal  @default(0) @map("initial_debit") @db.Decimal(18, 2)
   initialCredit Decimal  @default(0) @map("initial_credit") @db.Decimal(18, 2)
+  // 建账期非 1 月时：本年累计借/贷方发生额（年初余额由期初反算）
+  yearDebit     Decimal  @default(0) @map("year_debit") @db.Decimal(18, 2)
+  yearCredit    Decimal  @default(0) @map("year_credit") @db.Decimal(18, 2)
+  initialQty    Decimal  @default(0) @map("initial_qty") @db.Decimal(18, 4) // 期初数量（借为正）
+  initialOrig   Decimal  @default(0) @map("initial_orig") @db.Decimal(18, 2) // 期初原币（借为正）
   isActive      Boolean  @default(true) @map("is_active")
 
   entries            VoucherEntry[]
   balances           AccountBalance[]
   depreciationAssets Asset[]            @relation("AssetDepreciationAccount")
   accumAssets        Asset[]            @relation("AssetAccumDepreciationAccount")
-  openingAux         OpeningBalanceAux[]
+  openingLines       OpeningBalanceLine[]
 
   @@unique([bookId, code])
   @@map("account")
 }
 
+// 辅助核算类别：系统预置（客户/供应商/职员/部门/项目/存货/银行账户）+ 用户自定义
+model AuxCategory {
+  id        Int      @id @default(autoincrement())
+  bookId    Int      @map("book_id")
+  book      AccountBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  code      String   @db.VarChar(30) // 与 auxiliary_item.aux_type / account.aux_flags 对应
+  name      String   @db.VarChar(50)
+  isSystem  Boolean  @default(false) @map("is_system")
+  fields    Json?    // 自定义类别的扩展字段定义 [{key,label}]
+  isActive  Boolean  @default(true) @map("is_active")
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@unique([bookId, code])
+  @@map("aux_category")
+}
+
 // 辅助核算项
 model AuxiliaryItem {
-  id       Int   @id @default(autoincrement())
-  bookId   Int   @map("book_id")
-  book     AccountBook @relation(fields: [bookId], references: [id])
-  auxType  String   @map("aux_type") @db.VarChar(20) // customer|supplier|department|employee|project|bank|asset|inventory
-  code     String   @db.VarChar(50)
-  name     String   @db.VarChar(100)
-  isActive Boolean  @default(true) @map("is_active")
+  id        Int   @id @default(autoincrement())
+  bookId    Int   @map("book_id")
+  book      AccountBook @relation(fields: [bookId], references: [id])
+  auxType   String   @map("aux_type") @db.VarChar(30) // 辅助类别编码（aux_category.code）
+  code      String   @db.VarChar(50)
+  name      String   @db.VarChar(100)
+  extra     Json?    // 类别扩展字段值，如联系人/电话/税号/规格型号/计量单位/所属部门
+  remark    String?  @db.VarChar(200)
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  entryAuxs VoucherEntryAux[]
-  openingAux OpeningBalanceAux[]
+  entryAuxs   VoucherEntryAux[]
+  openingAuxs OpeningBalanceLineAux[]
 
   @@unique([bookId, auxType, code])
   @@map("auxiliary_item")
 }
 
-// 期初余额的辅助核算明细：往来类科目（应收/应付/其他应收等）按客户/供应商等
-// 逐个录期初，科目级期初 = 各辅助项之和（借贷分别加总）。
-model OpeningBalanceAux {
-  id        Int      @id @default(autoincrement())
-  bookId    Int      @map("book_id")
-  book      AccountBook   @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  accountId Int      @map("account_id")
-  account   Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  auxType   String   @map("aux_type") @db.VarChar(20) // customer|supplier|department|employee|project
-  auxItemId Int      @map("aux_item_id")
-  auxItem   AuxiliaryItem @relation(fields: [auxItemId], references: [id], onDelete: Cascade)
-  debit     Decimal  @default(0) @db.Decimal(18, 2)
-  credit    Decimal  @default(0) @db.Decimal(18, 2)
-  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+// 期初余额辅助明细行：挂辅助核算的科目按「辅助组合」逐行录期初，科目级期初 = 各行之和
+model OpeningBalanceLine {
+  id         Int      @id @default(autoincrement())
+  bookId     Int      @map("book_id")
+  book       AccountBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  accountId  Int      @map("account_id")
+  account    Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  auxKey     String   @map("aux_key") @db.VarChar(300) // 组合键：按类别排序的 "type:itemId|..."
+  debit      Decimal  @default(0) @db.Decimal(18, 2)
+  credit     Decimal  @default(0) @db.Decimal(18, 2)
+  yearDebit  Decimal  @default(0) @map("year_debit") @db.Decimal(18, 2)
+  yearCredit Decimal  @default(0) @map("year_credit") @db.Decimal(18, 2)
+  qty        Decimal  @default(0) @db.Decimal(18, 4)
+  origAmount Decimal  @default(0) @map("orig_amount") @db.Decimal(18, 2)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  @@unique([bookId, accountId, auxType, auxItemId], map: "oba_unique")
-  @@map("opening_balance_aux")
+  auxs OpeningBalanceLineAux[]
+
+  @@unique([accountId, auxKey])
+  @@index([bookId])
+  @@map("opening_balance_line")
+}
+
+model OpeningBalanceLineAux {
+  id        Int      @id @default(autoincrement())
+  lineId    Int      @map("line_id")
+  line      OpeningBalanceLine @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  auxType   String   @map("aux_type") @db.VarChar(30)
+  auxItemId Int      @map("aux_item_id")
+  auxItem   AuxiliaryItem @relation(fields: [auxItemId], references: [id])
+
+  @@unique([lineId, auxType])
+  @@map("opening_balance_line_aux")
+}
+
+// 币别（外币核算）
+model Currency {
+  id       Int      @id @default(autoincrement())
+  bookId   Int      @map("book_id")
+  book     AccountBook @relation(fields: [bookId], references: [id], onDelete: Cascade)
+  code     String   @db.VarChar(3)
+  name     String   @db.VarChar(30)
+  rate     Decimal  @default(1) @db.Decimal(12, 6) // 记账汇率（1 外币 = rate 本位币）
+  isBase   Boolean  @default(false) @map("is_base")
+  isActive Boolean  @default(true) @map("is_active")
+
+  @@unique([bookId, code])
+  @@map("currency")
 }
 
 // 现金流量项目
@@ -193,6 +256,9 @@ model VoucherEntry {
   amount          Decimal   @db.Decimal(18, 2)
   originalAmount  Decimal?  @map("original_amount") @db.Decimal(18, 2)
   exchangeRate    Decimal?  @map("exchange_rate") @db.Decimal(10, 6)
+  currencyCode    String?   @map("currency_code") @db.VarChar(3)
+  quantity        Decimal?  @db.Decimal(18, 4)
+  unitPrice       Decimal?  @map("unit_price") @db.Decimal(18, 6)
   cashflowItemId  Int?   @map("cashflow_item_id")
   cashflowItem    CashFlowItem? @relation(fields: [cashflowItemId], references: [id])
 
@@ -208,7 +274,7 @@ model VoucherEntryAux {
   id              Int        @id @default(autoincrement())
   entryId         Int        @map("entry_id")
   entry           VoucherEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
-  auxType         String        @map("aux_type") @db.VarChar(20)
+  auxType         String        @map("aux_type") @db.VarChar(30)
   auxiliaryItemId Int        @map("auxiliary_item_id")
   auxiliaryItem   AuxiliaryItem @relation(fields: [auxiliaryItemId], references: [id])
 

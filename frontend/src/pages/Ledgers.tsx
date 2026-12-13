@@ -19,6 +19,7 @@ import api from '../api/client';
 import AccountSelect from '../components/AccountSelect';
 import PageHeader from '../components/PageHeader';
 import { useAccounts } from '../hooks/useAccounts';
+import { useAuxCategories, useAuxItems } from '../hooks/useAuxCategories';
 import { useBook } from '../context/BookContext';
 import { errorMessage } from '../lib/format';
 
@@ -90,6 +91,44 @@ interface TrialBalance {
   finalCredit: string;
 }
 
+interface AuxBalanceRow {
+  accountId: number;
+  accountCode: string;
+  accountName: string;
+  balanceSide: string;
+  auxKey: string;
+  auxLabel: string;
+  openingDebit: string;
+  openingCredit: string;
+  currentDebit: string;
+  currentCredit: string;
+  finalDebit: string;
+  finalCredit: string;
+}
+
+interface AuxDetailLine {
+  date: string;
+  voucherId: number;
+  voucherType: string;
+  voucherNo: number;
+  accountCode: string;
+  accountName: string;
+  summary: string;
+  debit: string;
+  credit: string;
+  balance: string;
+  balanceDirection: string;
+}
+
+interface AuxDetailResult {
+  auxItem: { id: number; auxType: string; code: string; name: string };
+  opening: { amount: string; direction: string };
+  currentDebit: string;
+  currentCredit: string;
+  closing: { amount: string; direction: string };
+  lines: AuxDetailLine[];
+}
+
 const categoryText: Record<string, string> = {
   asset: '资产',
   liability: '负债',
@@ -132,11 +171,19 @@ export default function Ledgers() {
   const [journal, setJournal] = useState<JournalResult>();
   const [detailAccountId, setDetailAccountId] = useState<number>();
   const [journalType, setJournalType] = useState<'cash' | 'bank'>('cash');
+  const [auxBalanceRows, setAuxBalanceRows] = useState<AuxBalanceRow[]>([]);
+  const [auxBalanceTotal, setAuxBalanceTotal] = useState<Omit<AuxBalanceRow, 'accountId' | 'accountCode' | 'accountName' | 'balanceSide' | 'auxKey' | 'auxLabel'>>();
+  const [auxDetail, setAuxDetail] = useState<AuxDetailResult>();
+  const [auxFilterType, setAuxFilterType] = useState<string>();
+  const [auxFilterItemId, setAuxFilterItemId] = useState<number>();
+  const [auxFilterAccountId, setAuxFilterAccountId] = useState<number>();
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>();
 
   const { leafAccounts, loading: accountsLoading } = useAccounts(bookId);
+  const { categories: auxCategories } = useAuxCategories(bookId);
+  const { items: auxItems } = useAuxItems(bookId);
 
   const load = useCallback(async () => {
     if (bookId == null) return;
@@ -177,13 +224,51 @@ export default function Ledgers() {
           params: { bookId, period: endPeriod, startPeriod, type: journalType },
         });
         setJournal(r.data);
+      } else if (tab === 'aux-balance') {
+        const r = await api.get('/ledgers/aux-balance', {
+          params: {
+            bookId,
+            period: endPeriod,
+            startPeriod,
+            accountId: auxFilterAccountId,
+            auxType: auxFilterType,
+            auxItemId: auxFilterItemId,
+          },
+        });
+        setAuxBalanceRows(r.data?.rows ?? []);
+        setAuxBalanceTotal(r.data?.total);
+      } else if (tab === 'aux-detail') {
+        if (auxFilterItemId == null) {
+          setAuxDetail(undefined);
+        } else {
+          const r = await api.get('/ledgers/aux-detail', {
+            params: {
+              bookId,
+              period: endPeriod,
+              startPeriod,
+              auxItemId: auxFilterItemId,
+              accountId: auxFilterAccountId,
+            },
+          });
+          setAuxDetail(r.data);
+        }
       }
     } catch (e) {
       setError(errorMessage(e, '查询失败'));
     } finally {
       setLoading(false);
     }
-  }, [bookId, startPeriod, endPeriod, tab, detailAccountId, journalType]);
+  }, [
+    bookId,
+    startPeriod,
+    endPeriod,
+    tab,
+    detailAccountId,
+    journalType,
+    auxFilterAccountId,
+    auxFilterType,
+    auxFilterItemId,
+  ]);
 
   useEffect(() => {
     void load();
@@ -294,6 +379,8 @@ export default function Ledgers() {
             { key: 'detail', label: '明细账' },
             { key: 'journal', label: '日记账' },
             { key: 'balance', label: '科目余额表' },
+            { key: 'aux-balance', label: '辅助核算余额表' },
+            { key: 'aux-detail', label: '辅助核算明细账' },
             { key: 'trial', label: '试算平衡' },
           ]}
         />
@@ -486,6 +573,164 @@ export default function Ledgers() {
             ) : (
               <Empty description="无日记账数据" />
             )}
+          </Space>
+        )}
+
+        {(tab === 'aux-balance' || tab === 'aux-detail') && (
+          <Space direction="vertical" style={{ width: '100%' }} size={12}>
+            <Space wrap size={12}>
+              <Select
+                allowClear
+                placeholder="全部辅助类别"
+                style={{ width: 160 }}
+                value={auxFilterType}
+                onChange={(v) => {
+                  setAuxFilterType(v);
+                  setAuxFilterItemId(undefined);
+                }}
+                options={auxCategories.map((c) => ({ value: c.code, label: c.name }))}
+              />
+              <Select
+                allowClear
+                showSearch
+                optionFilterProp="label"
+                placeholder={tab === 'aux-detail' ? '必选：选择辅助核算项' : '全部辅助核算项'}
+                style={{ width: 220 }}
+                value={auxFilterItemId}
+                onChange={(v) => setAuxFilterItemId(v)}
+                options={auxItems
+                  .filter((it) => !auxFilterType || it.auxType === auxFilterType)
+                  .map((it) => ({ value: it.id, label: `${it.code} ${it.name}` }))}
+              />
+              <AccountSelect
+                accounts={leafAccounts}
+                value={auxFilterAccountId}
+                loading={accountsLoading}
+                onChange={(id) => setAuxFilterAccountId(id)}
+                placeholder="全部科目（可选）"
+                style={{ width: 280 }}
+              />
+            </Space>
+
+            {tab === 'aux-balance' && (
+              <Table<AuxBalanceRow>
+                rowKey={(r) => `${r.accountId}-${r.auxKey}`}
+                loading={loading}
+                size="small"
+                scroll={{ x: 1080 }}
+                dataSource={auxBalanceRows}
+                pagination={false}
+                locale={{ emptyText: '暂无辅助核算余额数据' }}
+                columns={[
+                  { title: '科目编码', dataIndex: 'accountCode', width: 110 },
+                  { title: '科目名称', dataIndex: 'accountName', width: 150 },
+                  { title: '辅助核算', dataIndex: 'auxLabel', width: 200 },
+                  { title: '期初借方', dataIndex: 'openingDebit', align: 'right', width: 110 },
+                  { title: '期初贷方', dataIndex: 'openingCredit', align: 'right', width: 110 },
+                  { title: '本期借方', dataIndex: 'currentDebit', align: 'right', width: 110 },
+                  { title: '本期贷方', dataIndex: 'currentCredit', align: 'right', width: 110 },
+                  { title: '期末借方', dataIndex: 'finalDebit', align: 'right', width: 110 },
+                  { title: '期末贷方', dataIndex: 'finalCredit', align: 'right', width: 110 },
+                ]}
+                summary={() =>
+                  auxBalanceTotal && auxBalanceRows.length > 0 ? (
+                    <Table.Summary.Row>
+                      <Table.Summary.Cell index={0} colSpan={3}>
+                        <Typography.Text strong>合计</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={3} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.openingDebit}</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={4} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.openingCredit}</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={5} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.currentDebit}</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={6} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.currentCredit}</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={7} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.finalDebit}</Typography.Text>
+                      </Table.Summary.Cell>
+                      <Table.Summary.Cell index={8} align="right">
+                        <Typography.Text strong>{auxBalanceTotal.finalCredit}</Typography.Text>
+                      </Table.Summary.Cell>
+                    </Table.Summary.Row>
+                  ) : null
+                }
+              />
+            )}
+
+            {tab === 'aux-detail' &&
+              (auxDetail ? (
+                <Space direction="vertical" style={{ width: '100%' }} size={12}>
+                  <Descriptions
+                    size="small"
+                    bordered
+                    column={{ xs: 1, sm: 2, md: 4 }}
+                    items={[
+                      {
+                        key: 'item',
+                        label: '辅助核算项',
+                        children: `${auxDetail.auxItem.code} ${auxDetail.auxItem.name}`,
+                      },
+                      {
+                        key: 'opening',
+                        label: '期初余额',
+                        children: `${dirText(auxDetail.opening.direction)} ${auxDetail.opening.amount}`,
+                      },
+                      {
+                        key: 'debit',
+                        label: '本期借方',
+                        children: auxDetail.currentDebit,
+                      },
+                      {
+                        key: 'credit',
+                        label: '本期贷方',
+                        children: auxDetail.currentCredit,
+                      },
+                      {
+                        key: 'closing',
+                        label: '期末余额',
+                        children: `${dirText(auxDetail.closing.direction)} ${auxDetail.closing.amount}`,
+                      },
+                    ]}
+                  />
+                  <Table<AuxDetailLine>
+                    rowKey={(r, i) => `${r.voucherId}-${r.accountCode}-${i}`}
+                    loading={loading}
+                    size="small"
+                    scroll={{ x: 960 }}
+                    dataSource={auxDetail.lines}
+                    locale={{ emptyText: '该辅助项本期无明细发生额' }}
+                    columns={[
+                      { title: '日期', dataIndex: 'date', width: 110 },
+                      {
+                        title: '凭证字号',
+                        width: 100,
+                        render: (_, r) => `${r.voucherType}-${r.voucherNo}`,
+                      },
+                      {
+                        title: '科目',
+                        width: 180,
+                        render: (_, r) => `${r.accountCode} ${r.accountName}`,
+                      },
+                      { title: '摘要', dataIndex: 'summary' },
+                      { title: '借方', dataIndex: 'debit', align: 'right', width: 120 },
+                      { title: '贷方', dataIndex: 'credit', align: 'right', width: 120 },
+                      {
+                        title: '余额',
+                        align: 'right',
+                        width: 130,
+                        render: (_, r) => `${dirText(r.balanceDirection)} ${r.balance}`,
+                      },
+                    ]}
+                  />
+                </Space>
+              ) : (
+                <Empty description="请选择要查询的辅助核算项" />
+              ))}
           </Space>
         )}
       </Card>

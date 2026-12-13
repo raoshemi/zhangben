@@ -17,6 +17,8 @@ describe('Ledgers 账簿查询', () => {
     render(<Ledgers />);
     expect(await screen.findByText('账簿查询')).toBeInTheDocument();
     expect(await screen.findByText('总账')).toBeInTheDocument();
+    expect(await screen.findByText('辅助核算余额表')).toBeInTheDocument();
+    expect(await screen.findByText('辅助核算明细账')).toBeInTheDocument();
     expect(await screen.findByText('试算平衡')).toBeInTheDocument();
   });
 });

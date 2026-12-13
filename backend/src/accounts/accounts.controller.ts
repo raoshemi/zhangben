@@ -11,10 +11,11 @@ import {
   Query,
 } from '@nestjs/common';
 import { AccountsService } from './accounts.service';
+import { OpeningService } from './opening.service';
 import {
   CreateBookDto,
   CreateAccountDto,
-  CreateAuxiliaryDto,
+  ImportAccountsDto,
   SaveInitialBalancesDto,
   UpdateBookDto,
   UpdateAccountDto,
@@ -23,7 +24,10 @@ import { Roles } from '../auth/roles.decorator';
 
 @Controller()
 export class AccountsController {
-  constructor(private readonly service: AccountsService) {}
+  constructor(
+    private readonly service: AccountsService,
+    private readonly opening: OpeningService,
+  ) {}
 
   // 账套
   @Get('books')
@@ -75,21 +79,44 @@ export class AccountsController {
     return this.service.listAccounts(bookId);
   }
 
-  /** 期初余额录入（期初建账）：整体保存，校验借贷平衡 + 只能明细科目 + 已记账锁定 */
+  /** 新增科目建议编码（下级 = 上级编码 + 流水号） */
+  @Get('accounts/next-code')
+  nextCode(
+    @Query('bookId', ParseIntPipe) bookId: number,
+    @Query('parentId') parentId?: string,
+  ) {
+    return this.service.nextCode(bookId, parentId ? Number(parentId) : undefined);
+  }
+
+  // ---------------- 期初余额 ----------------
+  /** 期初余额（含科目、辅助明细行、锁定状态、试算平衡） */
+  @Get('accounts/initial-balances')
+  getInitialBalances(@Query('bookId', ParseIntPipe) bookId: number) {
+    return this.opening.get(bookId);
+  }
+
+  /** 期初试算平衡 */
+  @Get('accounts/initial-balances/trial')
+  trialInitialBalances(@Query('bookId', ParseIntPipe) bookId: number) {
+    return this.opening.trial(bookId);
+  }
+
+  /** 保存期初余额（整体）：辅助科目按组合明细行录入，首期结账后锁定 */
   @Roles('admin', 'bookkeeper')
   @Put('accounts/initial-balances')
   saveInitialBalances(@Body() dto: SaveInitialBalancesDto) {
-    return this.service.saveInitialBalances(
-      dto.bookId,
-      dto.items,
-      dto.auxItems ?? [],
-    );
+    return this.opening.save(dto.bookId, dto.items, dto.lines);
   }
 
-  /** 期初辅助核算明细（供页面对往来科目展开编辑） */
-  @Get('accounts/initial-balances/aux')
-  listInitialAux(@Query('bookId', ParseIntPipe) bookId: number) {
-    return this.service.listInitialAux(bookId);
+  @Roles('admin')
+  @Post('accounts/import')
+  importAccounts(@Body() dto: ImportAccountsDto) {
+    return this.service.importAccounts(dto);
+  }
+
+  @Get('accounts/:id/usage')
+  usage(@Param('id', ParseIntPipe) id: number) {
+    return this.service.usage(id);
   }
 
   @Roles('admin')
@@ -111,26 +138,5 @@ export class AccountsController {
   @Delete('accounts/:id')
   deleteAccount(@Param('id', ParseIntPipe) id: number) {
     return this.service.deleteAccount(id);
-  }
-
-  // 辅助核算
-  @Get('auxiliary')
-  listAuxiliary(
-    @Query('bookId', ParseIntPipe) bookId: number,
-    @Query('auxType') auxType?: string,
-  ) {
-    return this.service.listAuxiliary(bookId, auxType);
-  }
-
-  @Roles('admin')
-  @Post('auxiliary')
-  createAuxiliary(@Body() dto: CreateAuxiliaryDto) {
-    return this.service.createAuxiliary(dto);
-  }
-
-  @Roles('admin')
-  @Delete('auxiliary/:id')
-  deleteAuxiliary(@Param('id', ParseIntPipe) id: number) {
-    return this.service.deleteAuxiliary(id);
   }
 }

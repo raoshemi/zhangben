@@ -7,6 +7,7 @@ import Dashboard from './pages/Dashboard';
 import Books from './pages/Books';
 import Accounts from './pages/Accounts';
 import Auxiliary from './pages/Auxiliary';
+import Currencies from './pages/Currencies';
 import CashFlow from './pages/CashFlow';
 import VoucherList from './pages/VoucherList';
 import Ledgers from './pages/Ledgers';
@@ -71,6 +72,7 @@ export default function App() {
         <Route path="accounts" element={<Accounts />} />
         <Route path="initial-balances" element={<InitialBalances />} />
         <Route path="auxiliary" element={<Auxiliary />} />
+        <Route path="currencies" element={<Currencies />} />
         <Route path="cashflow" element={<CashFlow />} />
         <Route path="vouchers" element={<VoucherList />} />
         <Route path="ledgers" element={<Ledgers />} />

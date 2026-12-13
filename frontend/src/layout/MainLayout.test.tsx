@@ -29,7 +29,7 @@ describe('MainLayout 菜单分组', () => {
     // 菜单分组 + 面包屑都会出现当前分组名，这里只校验存在
     expect((await screen.findAllByText('日常核算')).length).toBeGreaterThan(0);
     expect(screen.getByText('账簿与报表')).toBeInTheDocument();
-    expect(screen.getByText('期末')).toBeInTheDocument();
+    expect(screen.getByText('期末处理')).toBeInTheDocument();
     expect(screen.getByText('系统设置')).toBeInTheDocument();
 
     // 业务入口只出现一次，全局配置不再平铺在一级菜单

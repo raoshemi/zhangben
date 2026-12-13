@@ -207,11 +207,11 @@ test.describe('回归验证', () => {
       .locator('tbody tr[data-row-key]')
       .filter({ hasText: '应收账款' })
       .first();
-    await arRow.getByRole('button', { name: /录入明细/ }).click();
-    // 弹窗里要么显示辅助明细录入表，要么提示先去建辅助核算项
+    await arRow.getByRole('button', { name: /辅助核算/ }).click();
     await expect(
-      page.getByText(/辅助明细合计|还没有「客户」辅助核算项/).first(),
+      page.getByText(/辅助维度/).first(),
     ).toBeVisible({ timeout: 8000 });
+    await page.getByRole('button', { name: /取\s*消/ }).click();
   });
 
   test('无账套时：不弹遮罩、页面可访问、菜单自动展开并高亮', async ({ page }) => {
@@ -287,9 +287,9 @@ test.describe('回归验证', () => {
     await login(page, 'admin', 'admin123');
     await gotoMenu(page, '会计科目');
     const row = page.locator('tbody tr[data-row-key]').first();
-    await row.getByRole('button', { name: /设\s*置/ }).click();
-    await expect(page.getByText(/设置辅助核算/)).toBeVisible();
-    const modal = page.locator('.ant-modal').filter({ hasText: '设置辅助核算' });
+    await row.getByRole('button', { name: /编\s*辑/ }).click();
+    const modal = page.locator('.ant-modal').filter({ hasText: '编辑科目' });
+    await expect(modal).toBeVisible();
     await expect(modal.getByText('银行账户')).toBeVisible();
     await modal.getByRole('button', { name: /取\s*消/ }).click();
   });

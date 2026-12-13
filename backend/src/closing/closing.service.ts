@@ -13,6 +13,7 @@ import {
   netOf,
   recomputeFinal,
 } from '../common/ledger.util';
+import { computeOpeningTrial } from '../accounts/opening.service';
 
 const zero = () => dec(0);
 
@@ -153,13 +154,18 @@ export class ClosingService {
         book.startDate.getUTCMonth() + 1,
       ).padStart(2, '0')}`;
       if (period === firstPeriod) {
-        const openingAux = await tx.openingBalanceAux.findMany({
+        const openingLines = await tx.openingBalanceLine.findMany({
           where: { bookId, accountId: { in: pnlIds } },
+          include: { auxs: true },
         });
         const auxSum = new Map<number, Prisma.Decimal>();
-        for (const o of openingAux) {
+        for (const o of openingLines) {
           const net = dec(o.debit).minus(dec(o.credit));
-          addBucket(o.accountId, [o.auxItemId], net);
+          addBucket(
+            o.accountId,
+            o.auxs.map((x) => x.auxItemId),
+            net,
+          );
           auxSum.set(o.accountId, (auxSum.get(o.accountId) ?? zero()).plus(net));
         }
         for (const a of pnlAccounts) {
@@ -421,6 +427,34 @@ export class ClosingService {
     if (periodRow.status === 'closed')
       throw new BadRequestException('期间已结账');
 
+    // 建账首期结账前，期初余额必须试算平衡（金蝶：期初不平不允许结账）
+    const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
+    if (book?.startDate) {
+      const firstPeriod = `${book.startDate.getUTCFullYear()}-${String(
+        book.startDate.getUTCMonth() + 1,
+      ).padStart(2, '0')}`;
+      if (period === firstPeriod) {
+        const leaves = await this.prisma.account.findMany({
+          where: { bookId, isLeaf: true },
+        });
+        const trial = computeOpeningTrial(
+          leaves.map((a) => ({
+            category: a.category,
+            isLeaf: true,
+            initialDebit: dec(a.initialDebit),
+            initialCredit: dec(a.initialCredit),
+            yearDebit: dec(a.yearDebit ?? 0),
+            yearCredit: dec(a.yearCredit ?? 0),
+          })),
+          book.startDate.getUTCMonth() !== 0,
+        );
+        if (!trial.balanced) {
+          throw new BadRequestException(
+            '期初余额试算不平衡，请先到「期初余额」调整后再结账',
+          );
+        }
+      }
+    }
     const pnlAccounts = await this.prisma.account.findMany({
       where: { bookId, category: 'pnl' },
     });

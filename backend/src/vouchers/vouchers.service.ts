@@ -9,6 +9,7 @@ import { AuthUser } from '../auth/current-user.decorator';
 import { CreateVoucherDto, VoucherEntryDto } from './dto/create-voucher.dto';
 import { UpdateVoucherDto } from './dto/update-voucher.dto';
 import { QueryVoucherDto } from './dto/query-voucher.dto';
+import { balanceAuxTypesOf } from '../shared/aux-categories';
 
 type Tx = Prisma.TransactionClient;
 
@@ -203,7 +204,7 @@ export class VouchersService {
     return this.prisma.$transaction(async (tx) => {
       const voucher = await tx.voucher.findUnique({
         where: { id },
-        include: { entries: true },
+        include: { entries: { include: { auxs: true } } },
       });
       if (!voucher) throw new NotFoundException('凭证不存在');
       if (voucher.status !== 'draft') {
@@ -314,6 +315,11 @@ export class VouchersService {
               direction: e.direction === 'debit' ? 'credit' : 'debit',
               amount: e.amount,
               cashflowItemId: e.cashflowItemId,
+              quantity: e.quantity,
+              unitPrice: e.unitPrice,
+              currencyCode: e.currencyCode,
+              exchangeRate: e.exchangeRate,
+              originalAmount: e.originalAmount,
               auxs: {
                 create: e.auxs.map((a) => ({
                   auxType: a.auxType,
@@ -364,6 +370,11 @@ export class VouchersService {
       direction: e.direction,
       amount: new Prisma.Decimal(e.amount),
       cashflowItemId: e.cashflowItemId,
+      quantity: e.quantity ? new Prisma.Decimal(e.quantity) : null,
+      unitPrice: e.unitPrice ? new Prisma.Decimal(e.unitPrice) : null,
+      currencyCode: e.currencyCode || null,
+      exchangeRate: e.exchangeRate ? new Prisma.Decimal(e.exchangeRate) : null,
+      originalAmount: e.originalAmount ? new Prisma.Decimal(e.originalAmount) : null,
       auxs: {
         create: (e.auxs ?? []).map((a) => ({
           auxType: a.auxType,
@@ -379,6 +390,12 @@ export class VouchersService {
     direction: string;
     amount: Prisma.Decimal;
     cashflowItemId: number | null;
+    quantity?: Prisma.Decimal | null;
+    unitPrice?: Prisma.Decimal | null;
+    currencyCode?: string | null;
+    exchangeRate?: Prisma.Decimal | null;
+    originalAmount?: Prisma.Decimal | null;
+    auxs?: { auxType: string; auxiliaryItemId: number }[];
   }): VoucherEntryDto {
     return {
       summary: e.summary,
@@ -386,6 +403,15 @@ export class VouchersService {
       direction: e.direction as 'debit' | 'credit',
       amount: e.amount.toString(),
       cashflowItemId: e.cashflowItemId ?? undefined,
+      quantity: e.quantity?.toString(),
+      unitPrice: e.unitPrice?.toString(),
+      currencyCode: e.currencyCode ?? undefined,
+      exchangeRate: e.exchangeRate?.toString(),
+      originalAmount: e.originalAmount?.toString(),
+      auxs: (e.auxs ?? []).map((a) => ({
+        auxType: a.auxType,
+        auxiliaryItemId: a.auxiliaryItemId,
+      })),
     };
   }
 
@@ -428,6 +454,11 @@ export class VouchersService {
         })
       : [];
     const auxMap = new Map(auxItems.map((a) => [a.id, a]));
+    const needCatNames = accounts.some((a) => balanceAuxTypesOf(a.auxFlags).length > 0);
+    const auxCats = needCatNames
+      ? ((await tx.auxCategory?.findMany({ where: { bookId } })) ?? [])
+      : [];
+    const auxCatName = new Map(auxCats.map((c) => [c.code, c.name]));
 
     let totalDebit = ZERO();
     let totalCredit = ZERO();
@@ -444,6 +475,9 @@ export class VouchersService {
         throw new BadRequestException(
           `科目 ${account.code} ${account.name} 不是明细科目，不能作为分录科目`,
         );
+      }
+      if (!account.isActive) {
+        throw new BadRequestException(`科目 ${account.code} ${account.name} 已停用`);
       }
 
       const amount = new Prisma.Decimal(e.amount);
@@ -469,15 +503,58 @@ export class VouchersService {
         );
       }
 
+      // 辅助核算（金蝶规则）：科目启用的每个辅助类别都必须选且只选一个辅助项（组合）
+      const required = balanceAuxTypesOf(account.auxFlags);
+      const chosen = new Map<string, number>();
       for (const a of e.auxs ?? []) {
-        if (!auxFlags.includes(a.auxType)) {
+        if (!required.includes(a.auxType)) {
           throw new BadRequestException(
             `科目 ${account.name} 未启用 ${a.auxType} 辅助核算`,
           );
         }
-        if (!auxMap.has(a.auxiliaryItemId)) {
+        if (chosen.has(a.auxType)) {
+          throw new BadRequestException(
+            `科目 ${account.name} 的同一辅助核算类别只能选一个项目`,
+          );
+        }
+        const item = auxMap.get(a.auxiliaryItemId);
+        if (!item) {
           throw new BadRequestException('辅助核算项不存在或不属于该账套');
         }
+        if (item.auxType !== a.auxType) {
+          throw new BadRequestException(`辅助核算项 ${item.name} 不属于 ${a.auxType}`);
+        }
+        if (!item.isActive) {
+          throw new BadRequestException(`辅助核算项 ${item.code} ${item.name} 已停用`);
+        }
+        chosen.set(a.auxType, a.auxiliaryItemId);
+      }
+      const missing = required.filter((t) => !chosen.has(t));
+      if (missing.length > 0) {
+        const names = missing.map((t) => auxCatName.get(t) ?? t).join('、');
+        throw new BadRequestException(
+          `科目 ${account.code} ${account.name} 需选择辅助核算：${names}`,
+        );
+      }
+
+      // 数量核算 / 外币核算
+      if (!account.isQuantity && e.quantity && !new Prisma.Decimal(e.quantity).isZero()) {
+        throw new BadRequestException(`科目 ${account.name} 未启用数量核算`);
+      }
+      if (account.isForeign) {
+        if (!e.currencyCode || e.currencyCode !== account.currencyCode) {
+          throw new BadRequestException(
+            `外币科目 ${account.name} 须使用币别 ${account.currencyCode ?? ''}`,
+          );
+        }
+        if (!e.originalAmount || new Prisma.Decimal(e.originalAmount).lte(0)) {
+          throw new BadRequestException(`外币科目 ${account.name} 须填写原币金额`);
+        }
+        if (!e.exchangeRate || new Prisma.Decimal(e.exchangeRate).lte(0)) {
+          throw new BadRequestException(`外币科目 ${account.name} 须填写汇率`);
+        }
+      } else if (e.currencyCode) {
+        throw new BadRequestException(`科目 ${account.name} 未启用外币核算`);
       }
 
       if (e.direction === 'debit') totalDebit = totalDebit.add(amount);

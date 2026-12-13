@@ -29,9 +29,9 @@ import api from '../api/client';
 import AccountSelect from '../components/AccountSelect';
 import AmountInput from '../components/AmountInput';
 import { useAccounts, type Account } from '../hooks/useAccounts';
+import { useAuxCategories } from '../hooks/useAuxCategories';
 import { useBooks } from '../hooks/useBooks';
 import {
-  AUX_TYPE_LABEL,
   VOUCHER_TYPES,
   centsToMoney,
   errorMessage,
@@ -52,11 +52,21 @@ interface AuxItem {
   auxType: string;
   code: string;
   name: string;
+  isActive?: boolean;
+}
+
+interface Currency {
+  id: number;
+  code: string;
+  name: string;
+  rate: string;
+  isBase?: boolean;
+  isActive?: boolean;
 }
 
 type Direction = 'debit' | 'credit';
 
-interface EntryRow {
+export interface EntryRow {
   key: string;
   summary: string;
   accountId?: number;
@@ -65,23 +75,126 @@ interface EntryRow {
   directionTouched: boolean;
   amount: string;
   cashflowItemId?: number;
-  auxIds: number[];
+  /** 辅助核算组合：类别编码 → 辅助项 id（金蝶规则：科目启用的每个类别必须且只能选一个） */
+  aux: Record<string, number>;
+  /** 数量核算 */
+  quantity: string;
+  unitPrice: string;
+  /** 外币核算（币别固定取科目币别） */
+  exchangeRate: string;
+  originalAmount: string;
 }
 
-type RowField = 'summary' | 'account' | 'amount' | 'cashflow';
+type RowField = 'summary' | 'account' | 'amount' | 'cashflow' | 'aux' | 'foreign';
 type RowErrors = Record<string, Partial<Record<RowField, string>>>;
 
 let rowSeq = 0;
-function newRow(): EntryRow {
+function nextKey() {
   rowSeq += 1;
+  return `row-${Date.now()}-${rowSeq}`;
+}
+function newRow(): EntryRow {
   return {
-    key: `row-${Date.now()}-${rowSeq}`,
+    key: nextKey(),
     summary: '',
     direction: 'debit',
     directionTouched: false,
     amount: '',
-    auxIds: [],
+    aux: {},
+    quantity: '',
+    unitPrice: '',
+    exchangeRate: '',
+    originalAmount: '',
   };
+}
+
+/** 科目的余额维度辅助类别（'cashflow' 是现金科目标记，不是辅助核算） */
+export function balanceAuxTypes(account?: Account): string[] {
+  return (account?.auxFlags ?? []).filter((f) => f !== 'cashflow');
+}
+
+/**
+ * GET /vouchers/:id 的分录 → 录入行（供复制/修改凭证时回填）。
+ * auxs:[{auxType, auxiliaryItemId}] 转成 { [auxType]: itemId }。
+ */
+export function entryToRow(entry: {
+  summary?: string;
+  accountId?: number;
+  direction?: string;
+  amount?: string | number;
+  cashflowItemId?: number | null;
+  auxs?: { auxType: string; auxiliaryItemId: number }[];
+  quantity?: string | number | null;
+  unitPrice?: string | number | null;
+  exchangeRate?: string | number | null;
+  originalAmount?: string | number | null;
+}): EntryRow {
+  const aux: Record<string, number> = {};
+  for (const a of entry.auxs ?? []) aux[a.auxType] = Number(a.auxiliaryItemId);
+  const str = (v: unknown) => (v == null ? '' : String(v));
+  return {
+    key: nextKey(),
+    summary: entry.summary ?? '',
+    accountId: entry.accountId,
+    direction: entry.direction === 'credit' ? 'credit' : 'debit',
+    directionTouched: true,
+    amount: str(entry.amount),
+    cashflowItemId: entry.cashflowItemId ?? undefined,
+    aux,
+    quantity: str(entry.quantity),
+    unitPrice: str(entry.unitPrice),
+    exchangeRate: str(entry.exchangeRate),
+    originalAmount: str(entry.originalAmount),
+  };
+}
+
+/** 只保留数字与一个小数点，最多 digits 位小数 */
+function sanitizeDecimal(raw: string, digits: number): string {
+  let s = String(raw ?? '').replace(/[^\d.]/g, '');
+  const dot = s.indexOf('.');
+  if (dot >= 0) {
+    s = `${s.slice(0, dot)}.${s.slice(dot + 1).replace(/\./g, '').slice(0, digits)}`;
+  }
+  return s;
+}
+
+/** 提交前清理："12." → "12"，".5" → "0.5"；空/非法返回 '' */
+function cleanDecimal(raw: string): string {
+  let s = String(raw ?? '').trim();
+  if (!s || s === '.') return '';
+  if (s.endsWith('.')) s = s.slice(0, -1);
+  if (s.startsWith('.')) s = `0${s}`;
+  return /^\d+(\.\d+)?$/.test(s) ? s : '';
+}
+
+function isPositiveDecimal(raw: string): boolean {
+  const s = cleanDecimal(raw);
+  return !!s && Number(s) > 0;
+}
+
+/** 两个十进制字符串精确相乘并四舍五入到 2 位小数（BigInt，避免浮点误差） */
+export function mulMoney(a: string, b: string): string | null {
+  const parse = (raw: string) => {
+    const s = cleanDecimal(raw);
+    if (!s) return null;
+    const [i, f = ''] = s.split('.');
+    return { n: BigInt(`${i}${f}`), scale: f.length };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  if (!x || !y) return null;
+  const prod = x.n * y.n;
+  const scale = x.scale + y.scale;
+  const ten = BigInt(10);
+  let cents: bigint;
+  if (scale <= 2) {
+    cents = prod * ten ** BigInt(2 - scale);
+  } else {
+    const div = ten ** BigInt(scale - 2);
+    cents = (prod + div / BigInt(2)) / div;
+  }
+  const digits = cents.toString().padStart(3, '0');
+  return `${digits.slice(0, -2)}.${digits.slice(-2)}`;
 }
 
 export default function VoucherEdit({
@@ -100,6 +213,7 @@ export default function VoucherEdit({
   const [rows, setRows] = useState<EntryRow[]>(() => [newRow(), newRow()]);
   const [cashFlowItems, setCashFlowItems] = useState<CashFlowItem[]>([]);
   const [auxItems, setAuxItems] = useState<AuxItem[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [metaLoading, setMetaLoading] = useState(false);
   const [metaError, setMetaError] = useState<string | null>(null);
   const [metaTick, setMetaTick] = useState(0);
@@ -118,6 +232,23 @@ export default function VoucherEdit({
     error: accountsError,
     reload: reloadAccounts,
   } = useAccounts(bookId);
+  const { labelOf } = useAuxCategories(bookId);
+
+  /** 辅助核算项按类别分组（下拉只列启用中的项，已选中的停用项保留显示） */
+  const auxItemsByType = useMemo(() => {
+    const m = new Map<string, AuxItem[]>();
+    for (const a of auxItems) {
+      const list = m.get(a.auxType) ?? [];
+      list.push(a);
+      m.set(a.auxType, list);
+    }
+    return m;
+  }, [auxItems]);
+  const currencyRateOf = useCallback(
+    (code?: string | null) =>
+      code ? currencies.find((c) => c.code === code)?.rate ?? '' : '',
+    [currencies],
+  );
 
   /** 现金流量项目 / 辅助核算项：与账套绑定，缺失时给出可重试提示而不是静默空下拉 */
   useEffect(() => {
@@ -127,7 +258,8 @@ export default function VoucherEdit({
     Promise.allSettled([
       api.get('/cashflow', { params: { bookId } }),
       api.get('/auxiliary', { params: { bookId } }),
-    ]).then(([cf, aux]) => {
+      api.get('/currencies', { params: { bookId } }),
+    ]).then(([cf, aux, cur]) => {
       if (cancelled) return;
       const failed: string[] = [];
       if (cf.status === 'fulfilled') {
@@ -141,6 +273,17 @@ export default function VoucherEdit({
       } else {
         setAuxItems([]);
         failed.push('辅助核算项');
+      }
+      if (cur.status === 'fulfilled') {
+        setCurrencies(
+          (toArray(cur.value.data) as Currency[]).map((c) => ({
+            ...c,
+            rate: c.rate != null ? String(c.rate) : '',
+          })),
+        );
+      } else {
+        setCurrencies([]);
+        failed.push('币别汇率');
       }
       setMetaError(
         failed.length ? `${failed.join('、')}加载失败，相关字段暂不可选` : null,
@@ -167,7 +310,9 @@ export default function VoucherEdit({
         r.accountId != null ||
         toCents(r.amount) > 0 ||
         r.cashflowItemId != null ||
-        r.auxIds.length > 0,
+        Object.keys(r.aux).length > 0 ||
+        !!r.quantity ||
+        !!r.originalAmount,
     );
   const dirtyCbRef = useRef(onDirtyChange);
   useEffect(() => {
@@ -190,6 +335,43 @@ export default function VoucherEdit({
 
   const updateRow = (key: string, patch: Partial<EntryRow>) => {
     setRows((prev) => prev.map((r) => (r.key === key ? { ...r, ...patch } : r)));
+  };
+
+  /**
+   * 数量×单价、原币×汇率 自动算本位币金额（两位小数），金额仍可手工改。
+   * 外币优先：同时启用数量与外币时，单价视为原币单价，数量×单价 → 原币。
+   */
+  const updateCalc = (
+    key: string,
+    patch: Partial<Pick<EntryRow, 'quantity' | 'unitPrice' | 'exchangeRate' | 'originalAmount'>>,
+  ) => {
+    setRows((prev) =>
+      prev.map((r) => {
+        if (r.key !== key) return r;
+        const next: EntryRow = { ...r, ...patch };
+        const account = r.accountId != null ? accountById.get(r.accountId) : undefined;
+        const qtyChanged = 'quantity' in patch || 'unitPrice' in patch;
+        if (account?.isQuantity && qtyChanged && isPositiveDecimal(next.quantity) && isPositiveDecimal(next.unitPrice)) {
+          const v = mulMoney(next.quantity, next.unitPrice);
+          if (v != null) {
+            if (account.isForeign) next.originalAmount = v;
+            else next.amount = v;
+          }
+        }
+        if (
+          account?.isForeign &&
+          isPositiveDecimal(next.exchangeRate) &&
+          isPositiveDecimal(next.originalAmount) &&
+          (qtyChanged || 'exchangeRate' in patch || 'originalAmount' in patch)
+        ) {
+          const v = mulMoney(next.originalAmount, next.exchangeRate);
+          if (v != null) next.amount = v;
+        }
+        return next;
+      }),
+    );
+    clearFieldError(key, 'foreign');
+    clearFieldError(key, 'amount');
   };
 
   const clearFieldError = (key: string, field: RowField) => {
@@ -217,11 +399,19 @@ export default function VoucherEdit({
     setRows((prev) =>
       prev.map((r) => {
         if (r.key !== key) return r;
+        // 新科目仍启用的辅助类别保留已选项（如 1122→2203 都挂客户），其余清空
+        const keepTypes = balanceAuxTypes(account);
+        const aux: Record<string, number> = {};
+        for (const t of keepTypes) if (r.aux[t] != null) aux[t] = r.aux[t];
         const next: EntryRow = {
           ...r,
           accountId,
           cashflowItemId: undefined,
-          auxIds: [],
+          aux,
+          quantity: account?.isQuantity ? r.quantity : '',
+          unitPrice: account?.isQuantity ? r.unitPrice : '',
+          exchangeRate: account?.isForeign ? currencyRateOf(account.currencyCode) : '',
+          originalAmount: '',
         };
         if (account) {
           if (!r.directionTouched) {
@@ -237,6 +427,8 @@ export default function VoucherEdit({
       }),
     );
     clearFieldError(key, 'account');
+    clearFieldError(key, 'aux');
+    clearFieldError(key, 'foreign');
   };
 
   const addRow = (focus = true) => {
@@ -250,12 +442,14 @@ export default function VoucherEdit({
       const idx = prev.findIndex((r) => r.key === key);
       if (idx < 0) return prev;
       const src = prev[idx];
-      rowSeq += 1;
       const copy: EntryRow = {
         ...src,
-        key: `row-${Date.now()}-${rowSeq}`,
-        // 方向与科目保留，金额清空，避免复制出等额分录造成不平衡
+        key: nextKey(),
+        aux: { ...src.aux },
+        // 方向、科目、辅助、单价、汇率保留，金额类清空，避免复制出等额分录造成不平衡
         amount: '',
+        quantity: '',
+        originalAmount: '',
       };
       const next = [...prev];
       next.splice(idx + 1, 0, copy);
@@ -284,8 +478,9 @@ export default function VoucherEdit({
 
   const validate = () => {
     const errors: RowErrors = {};
+    const auxMessages: string[] = [];
     let count = 0;
-    for (const r of rows) {
+    rows.forEach((r, idx) => {
       const account = accountOf(r);
       const flags = account?.auxFlags ?? [];
       const e: Partial<Record<RowField, string>> = {};
@@ -295,18 +490,35 @@ export default function VoucherEdit({
       if (flags.includes('cashflow') && !r.cashflowItemId) {
         e.cashflow = '现金/银行科目需指定现金流量项目';
       }
+      // 金蝶规则：科目启用的每个辅助类别都必须选一个
+      const missing = balanceAuxTypes(account).filter((t) => r.aux[t] == null);
+      if (account && missing.length) {
+        const names = missing.map(labelOf).join('、');
+        e.aux = `需选择：${names}`;
+        auxMessages.push(
+          `第 ${idx + 1} 行 科目 ${account.code} ${account.name} 需选择辅助核算：${names}`,
+        );
+      }
+      if (account?.isForeign) {
+        if (!isPositiveDecimal(r.exchangeRate) || !isPositiveDecimal(r.originalAmount)) {
+          e.foreign = '外币科目需填写汇率与原币';
+        }
+      }
       if (Object.keys(e).length) {
         errors[r.key] = e;
         count += Object.keys(e).length;
       }
-    }
-    return { errors, count };
+    });
+    return { errors, count, auxMessages };
   };
 
   const buildEntries = () =>
     rows.map((r) => {
       const account = accountOf(r);
       const flags = account?.auxFlags ?? [];
+      const auxTypes = balanceAuxTypes(account);
+      const quantity = account?.isQuantity ? cleanDecimal(r.quantity) : '';
+      const unitPrice = account?.isQuantity ? cleanDecimal(r.unitPrice) : '';
       return {
         summary: r.summary.trim(),
         accountId: r.accountId!,
@@ -314,14 +526,19 @@ export default function VoucherEdit({
         amount: toCents(r.amount) > 0 ? centsToMoney(toCents(r.amount)) : r.amount,
         // 科目未启用对应辅助核算时不下发，避免后端「科目未启用 xx 辅助核算」报错
         cashflowItemId: flags.includes('cashflow') ? r.cashflowItemId : undefined,
-        auxs: r.auxIds
-          .map((id) => {
-            const item = auxItems.find((a) => a.id === id);
-            return item && flags.includes(item.auxType)
-              ? { auxType: item.auxType, auxiliaryItemId: id }
-              : null;
-          })
-          .filter(Boolean),
+        auxs: auxTypes
+          .filter((t) => r.aux[t] != null)
+          .map((t) => ({ auxType: t, auxiliaryItemId: r.aux[t] })),
+        // 数量 / 外币字段只对启用了对应核算的科目下发
+        ...(quantity ? { quantity } : {}),
+        ...(unitPrice ? { unitPrice } : {}),
+        ...(account?.isForeign
+          ? {
+              currencyCode: account.currencyCode ?? '',
+              exchangeRate: cleanDecimal(r.exchangeRate),
+              originalAmount: cleanDecimal(r.originalAmount),
+            }
+          : {}),
       };
     });
 
@@ -353,12 +570,17 @@ export default function VoucherEdit({
       message.error('借贷合计不能为 0');
       return;
     }
-    const { errors, count } = validate();
+    const { errors, count, auxMessages } = validate();
     if (count > 0) {
       setRowErrors(errors);
-      setErrorSummary(`还有 ${count} 处分录信息需要修正，已在表格中标红`);
+      const rest = count - auxMessages.length;
+      setErrorSummary(
+        auxMessages.length
+          ? `${auxMessages.join('；')}${rest > 0 ? `；另有 ${rest} 处分录信息需要修正` : ''}`
+          : `还有 ${count} 处分录信息需要修正，已在表格中标红`,
+      );
       focusFirstError(errors);
-      message.error(`还有 ${count} 处分录信息需要修正`);
+      message.error(auxMessages[0] ?? `还有 ${count} 处分录信息需要修正`);
       return;
     }
 
@@ -460,26 +682,97 @@ export default function VoucherEdit({
     {
       title: '科目',
       dataIndex: 'accountId',
-      width: 260,
-      render: (_, r) => (
-        <div>
-          <AccountSelect
-            accounts={leafAccounts}
-            value={r.accountId}
-            loading={accountsLoading}
-            status={rowErrors[r.key]?.account ? 'error' : ''}
-            onChange={(id) => applyAccount(r.key, id)}
-            onEnter={() => {
-              if (rows[rows.length - 1].key === r.key) addRow();
-            }}
-          />
-          {rowErrors[r.key]?.account && (
-            <Text type="danger" style={{ fontSize: 12 }}>
-              {rowErrors[r.key]?.account}
-            </Text>
-          )}
-        </div>
-      ),
+      width: 300,
+      render: (_, r) => {
+        const acc = accountOf(r);
+        const rowErr = rowErrors[r.key];
+        const small = { fontSize: 12, color: 'rgba(0,0,0,.45)' };
+        return (
+          <div>
+            <AccountSelect
+              accounts={leafAccounts}
+              value={r.accountId}
+              loading={accountsLoading}
+              hideInactive
+              status={rowErr?.account ? 'error' : ''}
+              onChange={(id) => applyAccount(r.key, id)}
+              onEnter={() => {
+                if (rows[rows.length - 1].key === r.key) addRow();
+              }}
+            />
+            {rowErr?.account && (
+              <Text type="danger" style={{ fontSize: 12 }}>
+                {rowErr.account}
+              </Text>
+            )}
+            {acc?.isQuantity && (
+              <div style={{ display: 'flex', gap: 4, marginTop: 4 }}>
+                <Input
+                  size="small"
+                  aria-label="数量"
+                  placeholder="数量"
+                  prefix={<span style={small}>数量</span>}
+                  suffix={acc.unit ? <span style={small}>{acc.unit}</span> : undefined}
+                  value={r.quantity}
+                  inputMode="decimal"
+                  onChange={(e) =>
+                    updateCalc(r.key, { quantity: sanitizeDecimal(e.target.value, 4) })
+                  }
+                />
+                <Input
+                  size="small"
+                  aria-label="单价"
+                  placeholder="单价"
+                  prefix={<span style={small}>单价</span>}
+                  value={r.unitPrice}
+                  inputMode="decimal"
+                  onChange={(e) =>
+                    updateCalc(r.key, { unitPrice: sanitizeDecimal(e.target.value, 6) })
+                  }
+                />
+              </div>
+            )}
+            {acc?.isForeign && (
+              <div style={{ display: 'flex', gap: 4, marginTop: 4, alignItems: 'center' }}>
+                <Tooltip title="币别取自科目设置">
+                  <Tag color="gold" style={{ marginInlineEnd: 0 }}>
+                    {acc.currencyCode ?? '—'}
+                  </Tag>
+                </Tooltip>
+                <Input
+                  size="small"
+                  aria-label="汇率"
+                  placeholder="汇率"
+                  prefix={<span style={small}>汇率</span>}
+                  status={rowErr?.foreign && !isPositiveDecimal(r.exchangeRate) ? 'error' : undefined}
+                  value={r.exchangeRate}
+                  inputMode="decimal"
+                  onChange={(e) =>
+                    updateCalc(r.key, { exchangeRate: sanitizeDecimal(e.target.value, 6) })
+                  }
+                />
+                <Input
+                  size="small"
+                  aria-label="原币"
+                  placeholder="原币"
+                  prefix={<span style={small}>原币</span>}
+                  status={rowErr?.foreign && !isPositiveDecimal(r.originalAmount) ? 'error' : undefined}
+                  value={r.originalAmount}
+                  inputMode="decimal"
+                  onChange={(e) =>
+                    updateCalc(r.key, { originalAmount: sanitizeDecimal(e.target.value, 2) })
+                  }
+                />
+              </div>
+            )}
+            {rowErr?.foreign && (
+              <Text type="danger" style={{ fontSize: 12 }}>
+                {rowErr.foreign}
+              </Text>
+            )}
+          </div>
+        );
+      },
     },
     {
       title: (
@@ -605,32 +898,86 @@ export default function VoucherEdit({
       },
     },
     {
-      title: '辅助核算',
-      dataIndex: 'auxIds',
-      width: 210,
+      title: (
+        <Tooltip title="科目启用的每个辅助核算类别都必须选择一个">
+          <span>辅助核算</span>
+        </Tooltip>
+      ),
+      dataIndex: 'aux',
+      width: 220,
       render: (_, r) => {
-        const flags = accountOf(r)?.auxFlags ?? [];
-        const options = auxItems
-          .filter((a) => flags.includes(a.auxType))
-          .map((a) => ({
-            value: a.id,
-            label: `${a.code} ${a.name}（${AUX_TYPE_LABEL[a.auxType] ?? a.auxType}）`,
-          }));
+        const types = balanceAuxTypes(accountOf(r));
+        if (types.length === 0) {
+          return (
+            <Text type="secondary" style={{ fontSize: 12 }}>
+              当前科目未启用
+            </Text>
+          );
+        }
+        const auxErr = rowErrors[r.key]?.aux;
         return (
-          <Select
-            mode="multiple"
-            allowClear
-            style={{ width: '100%' }}
-            value={r.auxIds}
-            disabled={options.length === 0}
-            placeholder={
-              options.length === 0 ? '当前科目未启用' : '按科目启用的类型选择'
-            }
-            onChange={(v) => updateRow(r.key, { auxIds: v })}
-            options={options}
-            maxTagCount="responsive"
-            loading={metaLoading}
-          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {types.map((t) => {
+              const catName = labelOf(t);
+              const selected = r.aux[t];
+              const options = (auxItemsByType.get(t) ?? [])
+                .filter((a) => a.isActive !== false || a.id === selected)
+                .map((a) => ({
+                  value: a.id,
+                  label: `${a.code} ${a.name}${a.isActive === false ? '（已停用）' : ''}`,
+                }));
+              return (
+                <Select
+                  key={t}
+                  size="small"
+                  allowClear
+                  showSearch
+                  optionFilterProp="label"
+                  style={{ width: '100%' }}
+                  aria-label={catName}
+                  title={catName}
+                  status={auxErr && selected == null ? 'error' : undefined}
+                  value={selected}
+                  placeholder={catName}
+                  loading={metaLoading}
+                  options={options}
+                  labelRender={(p) => (
+                    <span>
+                      <span style={{ color: 'rgba(0,0,0,.45)' }}>{catName}：</span>
+                      {p.label}
+                    </span>
+                  )}
+                  notFoundContent={
+                    metaLoading ? null : (
+                      <Text type="secondary" style={{ fontSize: 12 }}>
+                        无可用的{catName}，请先到「系统设置 → 辅助核算」新增
+                      </Text>
+                    )
+                  }
+                  onChange={(v?: number) => {
+                    setRows((prev) =>
+                      prev.map((row) => {
+                        if (row.key !== r.key) return row;
+                        const aux = { ...row.aux };
+                        if (v == null) delete aux[t];
+                        else aux[t] = v;
+                        return { ...row, aux };
+                      }),
+                    );
+                    if (v != null) {
+                      const stillMissing = types.filter((x) => x !== t && r.aux[x] == null);
+                      if (stillMissing.length === 0) clearFieldError(r.key, 'aux');
+                    }
+                  }}
+                />
+              );
+            })}
+            {auxErr && (
+              <Text type="danger" style={{ fontSize: 12 }}>
+                {auxErr}
+              </Text>
+            )}
+          </div>
         );
       },
     },
@@ -761,7 +1108,7 @@ export default function VoucherEdit({
         columns={columns}
         dataSource={rows}
         pagination={false}
-        scroll={{ x: 1360 }}
+        scroll={{ x: 1450 }}
         loading={accountsLoading && leafAccounts.length === 0}
       />
 

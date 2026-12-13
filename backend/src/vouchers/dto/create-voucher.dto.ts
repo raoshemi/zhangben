@@ -26,7 +26,10 @@ export const AUX_TYPES = [
 ] as const;
 
 export class VoucherEntryAuxDto {
-  @IsIn(AUX_TYPES)
+  // 辅助核算类别编码：系统预置（AUX_TYPES）或自定义类别（custom1…）
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(30)
   auxType: string;
 
   @Type(() => Number)
@@ -62,6 +65,33 @@ export class VoucherEntryDto {
   @ValidateNested({ each: true })
   @Type(() => VoucherEntryAuxDto)
   auxs?: VoucherEntryAuxDto[];
+
+  /** 数量核算：数量（最多 4 位小数）与单价 */
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,4})?$/, { message: '数量必须为非负数字，最多 4 位小数' })
+  quantity?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,6})?$/, { message: '单价必须为非负数字，最多 6 位小数' })
+  unitPrice?: string;
+
+  /** 外币核算：币别、汇率、原币金额（本位币金额 = 原币 × 汇率） */
+  @IsOptional()
+  @IsString()
+  @MaxLength(3)
+  currencyCode?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,6})?$/, { message: '汇率必须为正数，最多 6 位小数' })
+  exchangeRate?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d+(\.\d{1,2})?$/, { message: '原币金额必须为非负数字，最多两位小数' })
+  originalAmount?: string;
 }
 
 export class CreateVoucherDto {

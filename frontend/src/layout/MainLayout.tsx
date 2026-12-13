@@ -19,6 +19,7 @@ import {
   BookOutlined,
   DashboardOutlined,
   DesktopOutlined,
+  DollarOutlined,
   FileTextOutlined,
   FundOutlined,
   HistoryOutlined,
@@ -62,10 +63,11 @@ const ROUTE_META: Record<string, RouteMeta> = {
   '/accounts': { group: '系统设置', label: '会计科目' },
   '/initial-balances': { group: '系统设置', label: '期初余额' },
   '/auxiliary': { group: '系统设置', label: '辅助核算' },
+  '/currencies': { group: '系统设置', label: '币别' },
   '/cashflow': { group: '系统设置', label: '现金流量项目' },
 };
 
-const SETTINGS_KEYS = ['/books', '/accounts', '/initial-balances', '/auxiliary', '/cashflow'];
+const SETTINGS_KEYS = ['/books', '/accounts', '/initial-balances', '/auxiliary', '/currencies', '/cashflow'];
 const SETTINGS_PARENT = 'settings';
 
 /** 最长前缀匹配：/vouchers/12 → /vouchers，避免子路由丢失菜单高亮 */
@@ -112,6 +114,7 @@ function buildMenuItems(canManageAssets: boolean): MenuProps['items'] {
         { key: '/accounts', icon: <ApartmentOutlined />, label: '会计科目' },
         { key: '/initial-balances', icon: <AuditOutlined />, label: '期初余额' },
         { key: '/auxiliary', icon: <TagsOutlined />, label: '辅助核算' },
+        { key: '/currencies', icon: <DollarOutlined />, label: '币别' },
         { key: '/cashflow', icon: <SwapOutlined />, label: '现金流量项目' },
       ],
     },

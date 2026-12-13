@@ -51,7 +51,7 @@ function createMockPrisma() {
   const account = { findMany: jest.fn(), findUnique: jest.fn() };
   const cashFlowItem = { findMany: jest.fn() };
   const auxiliaryItem = { findMany: jest.fn() };
-  const accountBalance = { findUnique: jest.fn(), upsert: jest.fn() };
+  const accountBalance = { findUnique: jest.fn(), findFirst: jest.fn().mockResolvedValue(null), upsert: jest.fn() };
   const period = { findUnique: jest.fn() };
   const voucherEntry = { deleteMany: jest.fn() };
   // 归档校验：默认返回启用中的账套，避免每个用例各自 mock

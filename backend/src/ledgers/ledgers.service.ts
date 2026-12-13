@@ -2,6 +2,8 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
 import { dec, decStr, netOf, computeTrialBalance } from '../common/ledger.util';
+import { auxKeyOf, balanceAuxTypesOf } from '../shared/aux-categories';
+import { AuxLedgerQueryDto } from './dto/ledger-query.dto';
 
 interface RollupTotals {
   initialDebit: Prisma.Decimal;
@@ -333,6 +335,258 @@ export class LedgersService {
         direction: running.gte(zero()) ? 'debit' : 'credit',
       },
       lines,
+    };
+  }
+
+  // ================================================================
+  // 辅助核算账
+  // ================================================================
+
+  /** 取查询范围内的辅助科目（指定科目时含其下全部明细），并加载期初明细行与已记账分录 */
+  private async loadAuxData(q: AuxLedgerQueryDto) {
+    const { bookId, period } = q;
+    const start = q.startPeriod ?? period;
+    const book = await this.prisma.accountBook.findUnique({ where: { id: bookId } });
+    if (!book) throw new NotFoundException('账套不存在');
+    const all = await this.prisma.account.findMany({
+      where: { bookId },
+      orderBy: { code: 'asc' },
+    });
+    let scope = all.filter((a) => a.isLeaf && balanceAuxTypesOf(a.auxFlags).length > 0);
+    if (q.accountId) {
+      const root = all.find((a) => a.id === q.accountId);
+      if (!root) throw new NotFoundException('科目不存在');
+      const ids = new Set<number>([root.id]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const a of all) {
+          if (a.parentId != null && ids.has(a.parentId) && !ids.has(a.id)) {
+            ids.add(a.id);
+            grew = true;
+          }
+        }
+      }
+      scope = scope.filter((a) => ids.has(a.id));
+    }
+    if (q.auxType) {
+      scope = scope.filter((a) => balanceAuxTypesOf(a.auxFlags).includes(q.auxType!));
+    }
+    const accountIds = scope.map((a) => a.id);
+    const [lines, entries, items, cats] = await Promise.all([
+      this.prisma.openingBalanceLine.findMany({
+        where: { bookId, accountId: { in: accountIds } },
+        include: { auxs: true },
+      }),
+      this.prisma.voucherEntry.findMany({
+        where: {
+          accountId: { in: accountIds },
+          voucher: { bookId, status: 'posted', period: { lte: period } },
+        },
+        include: { auxs: true, voucher: true },
+        orderBy: [
+          { voucher: { date: 'asc' } },
+          { voucher: { id: 'asc' } },
+          { lineNo: 'asc' },
+        ],
+      }),
+      this.prisma.auxiliaryItem.findMany({ where: { bookId } }),
+      this.prisma.auxCategory.findMany({ where: { bookId } }),
+    ]);
+    return {
+      start,
+      scope,
+      lines,
+      entries,
+      itemMap: new Map(items.map((i) => [i.id, i])),
+      catName: new Map(cats.map((c) => [c.code, c.name])),
+    };
+  }
+
+  /** 分组键：指定 auxType 时只按该类别的辅助项，否则按完整组合 */
+  private auxGroup(
+    auxs: { auxType: string; auxItemId: number }[],
+    auxType?: string,
+  ): { key: string; auxs: { auxType: string; auxItemId: number }[] } | null {
+    if (auxType) {
+      const hit = auxs.find((a) => a.auxType === auxType);
+      if (!hit) return null;
+      return { key: `${auxType}:${hit.auxItemId}`, auxs: [hit] };
+    }
+    return { key: auxKeyOf(auxs), auxs };
+  }
+
+  async auxBalance(q: AuxLedgerQueryDto) {
+    const { start, scope, lines, entries, itemMap, catName } = await this.loadAuxData(q);
+    const accById = new Map(scope.map((a) => [a.id, a]));
+    type Row = {
+      accountId: number;
+      auxs: { auxType: string; auxItemId: number }[];
+      opening: Prisma.Decimal;
+      debit: Prisma.Decimal;
+      credit: Prisma.Decimal;
+    };
+    const rows = new Map<string, Row>();
+    const touch = (accountId: number, g: { key: string; auxs: Row['auxs'] }) => {
+      const k = `${accountId}#${g.key}`;
+      let r = rows.get(k);
+      if (!r) {
+        r = { accountId, auxs: g.auxs, opening: zero(), debit: zero(), credit: zero() };
+        rows.set(k, r);
+      }
+      return r;
+    };
+    const match = (auxs: { auxType: string; auxItemId: number }[]) =>
+      !q.auxItemId || auxs.some((a) => a.auxItemId === q.auxItemId);
+
+    for (const l of lines) {
+      const auxs = l.auxs.map((x) => ({ auxType: x.auxType, auxItemId: x.auxItemId }));
+      if (!match(auxs)) continue;
+      const g = this.auxGroup(auxs, q.auxType);
+      if (!g) continue;
+      touch(l.accountId, g).opening = touch(l.accountId, g).opening.plus(
+        dec(l.debit).minus(dec(l.credit)),
+      );
+    }
+    for (const e of entries) {
+      const auxs = e.auxs.map((x) => ({ auxType: x.auxType, auxItemId: x.auxiliaryItemId }));
+      if (!match(auxs)) continue;
+      const g = this.auxGroup(auxs, q.auxType);
+      if (!g) continue;
+      const r = touch(e.accountId, g);
+      const amt = dec(e.amount);
+      if (e.voucher.period < start) {
+        r.opening = e.direction === 'debit' ? r.opening.plus(amt) : r.opening.minus(amt);
+      } else if (e.direction === 'debit') r.debit = r.debit.plus(amt);
+      else r.credit = r.credit.plus(amt);
+    }
+
+    const split = (net: Prisma.Decimal) => ({
+      debit: decStr(net.gt(0) ? net : zero()),
+      credit: decStr(net.lt(0) ? net.neg() : zero()),
+    });
+    const out = [...rows.values()]
+      .filter((r) => !(r.opening.isZero() && r.debit.isZero() && r.credit.isZero()))
+      .map((r) => {
+        const a = accById.get(r.accountId)!;
+        const ending = r.opening.plus(r.debit).minus(r.credit);
+        const auxs = r.auxs.map((x) => {
+          const item = itemMap.get(x.auxItemId);
+          return {
+            auxType: x.auxType,
+            auxTypeName: catName.get(x.auxType) ?? x.auxType,
+            auxItemId: x.auxItemId,
+            code: item?.code ?? '',
+            name: item?.name ?? '(已删除)',
+          };
+        });
+        const o = split(r.opening);
+        const f = split(ending);
+        return {
+          accountId: a.id,
+          accountCode: a.code,
+          accountName: a.name,
+          balanceSide: a.balanceSide,
+          auxKey: auxKeyOf(r.auxs),
+          auxs,
+          auxLabel: auxs.map((x) => `${x.code} ${x.name}`).join(' / '),
+          openingDebit: o.debit,
+          openingCredit: o.credit,
+          currentDebit: decStr(r.debit),
+          currentCredit: decStr(r.credit),
+          finalDebit: f.debit,
+          finalCredit: f.credit,
+        };
+      })
+      .sort(
+        (x, y) =>
+          x.accountCode.localeCompare(y.accountCode) || x.auxLabel.localeCompare(y.auxLabel, 'zh-CN'),
+      );
+
+    const sum = (k: keyof (typeof out)[number]) =>
+      decStr(out.reduce((s, r) => s.plus(dec(r[k] as string)), zero()));
+    return {
+      bookId: q.bookId,
+      startPeriod: start,
+      period: q.period,
+      auxType: q.auxType ?? null,
+      rows: out,
+      total: {
+        openingDebit: sum('openingDebit'),
+        openingCredit: sum('openingCredit'),
+        currentDebit: sum('currentDebit'),
+        currentCredit: sum('currentCredit'),
+        finalDebit: sum('finalDebit'),
+        finalCredit: sum('finalCredit'),
+      },
+    };
+  }
+
+  /** 辅助核算明细账：按科目 + 辅助项（auxItemId 必填）逐笔序时 */
+  async auxDetail(q: AuxLedgerQueryDto) {
+    if (!q.auxItemId) throw new NotFoundException('请选择辅助核算项');
+    const { start, lines, entries, itemMap } = await this.loadAuxData(q);
+    const item = itemMap.get(q.auxItemId);
+    if (!item) throw new NotFoundException('辅助核算项不存在');
+    const hit = (auxs: { auxItemId: number }[]) => auxs.some((a) => a.auxItemId === q.auxItemId);
+
+    let opening = zero();
+    for (const l of lines) {
+      if (hit(l.auxs)) opening = opening.plus(dec(l.debit).minus(dec(l.credit)));
+    }
+    const inRange = [];
+    for (const e of entries) {
+      if (!hit(e.auxs.map((x) => ({ auxItemId: x.auxiliaryItemId })))) continue;
+      const amt = dec(e.amount);
+      if (e.voucher.period < start) {
+        opening = e.direction === 'debit' ? opening.plus(amt) : opening.minus(amt);
+      } else inRange.push(e);
+    }
+    let running = opening;
+    let totalDebit = zero();
+    let totalCredit = zero();
+    const accIds = [...new Set(inRange.map((e) => e.accountId))];
+    const accs = accIds.length
+      ? await this.prisma.account.findMany({ where: { id: { in: accIds } } })
+      : [];
+    const accMap = new Map(accs.map((a) => [a.id, a]));
+    const out = inRange.map((e) => {
+      const debit = e.direction === 'debit' ? dec(e.amount) : zero();
+      const credit = e.direction === 'credit' ? dec(e.amount) : zero();
+      totalDebit = totalDebit.plus(debit);
+      totalCredit = totalCredit.plus(credit);
+      running = running.plus(debit).minus(credit);
+      const a = accMap.get(e.accountId);
+      return {
+        date: fmtDate(e.voucher.date),
+        voucherId: e.voucherId,
+        voucherType: e.voucher.voucherType,
+        voucherNo: e.voucher.voucherNo,
+        accountCode: a?.code ?? '',
+        accountName: a?.name ?? '',
+        summary: e.summary,
+        debit: decStr(debit),
+        credit: decStr(credit),
+        balance: decStr(running.abs()),
+        balanceDirection: running.gte(zero()) ? 'debit' : 'credit',
+      };
+    });
+    return {
+      bookId: q.bookId,
+      startPeriod: start,
+      period: q.period,
+      auxItem: { id: item.id, auxType: item.auxType, code: item.code, name: item.name },
+      opening: {
+        amount: decStr(opening.abs()),
+        direction: opening.gte(zero()) ? 'debit' : 'credit',
+      },
+      currentDebit: decStr(totalDebit),
+      currentCredit: decStr(totalCredit),
+      closing: {
+        amount: decStr(running.abs()),
+        direction: running.gte(zero()) ? 'debit' : 'credit',
+      },
+      lines: out,
     };
   }
 

@@ -201,7 +201,7 @@ export const smallAccounts: SeedAccount[] = [
   { code: '1421', name: '消耗性生物资产', category: 'asset', side: 'debit' },
   { code: '1501', name: '长期债券投资', category: 'asset', side: 'debit' },
   { code: '1511', name: '长期股权投资', category: 'asset', side: 'debit' },
-  { code: '1601', name: '固定资产', category: 'asset', side: 'debit', aux: ['asset'] },
+  { code: '1601', name: '固定资产', category: 'asset', side: 'debit' },
   { code: '1602', name: '累计折旧', category: 'asset', side: 'credit' },
   { code: '1604', name: '在建工程', category: 'asset', side: 'debit' },
   { code: '1605', name: '工程物资', category: 'asset', side: 'debit' },
