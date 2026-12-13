@@ -424,7 +424,7 @@ export default function InitialBalances() {
         }
         return true;
       })
-      .sort((x, y) => x.code.localeCompare(y.code, 'zh-CN', { numeric: true }));
+      .sort((x, y) => (x.code < y.code ? -1 : x.code > y.code ? 1 : 0));
   }, [accounts, totalsByAccount, activeTab, onlyFilled, search]);
 
   const updateLeafField = (accountId: number, field: keyof EditableValues, value: string) => {
@@ -654,11 +654,13 @@ export default function InitialBalances() {
     {
       title: '科目名称',
       dataIndex: 'name',
-      width: 220,
+      width: 240,
       render: (name: string, r) => (
-        <Space size={6} style={{ paddingLeft: Math.max(0, (r.level - 1) * 14) }}>
+        <Space size={6} style={{ paddingLeft: Math.max(0, (r.level - 1) * 16) }}>
+          {r.level > 1 && <Typography.Text type="secondary">└</Typography.Text>}
           <Typography.Text strong={!r.isLeaf}>{name}</Typography.Text>
-          {!r.isActive && <Tag>停用</Tag>}
+          {!r.isLeaf && <Tag style={{ marginInlineEnd: 0 }}>汇总</Tag>}
+          {!r.isActive && <Tag style={{ marginInlineEnd: 0 }}>停用</Tag>}
         </Space>
       ),
     },
@@ -743,10 +745,17 @@ export default function InitialBalances() {
         const signed = r.balanceSide === 'credit' ? -net : net;
         const isAux = balanceAuxFlags(r).length > 0;
         if (!r.isLeaf || isAux) {
-          return (
+          const text = (
             <Typography.Text strong={!r.isLeaf}>
               {fmtMoney(centsToMoney(signed))}
             </Typography.Text>
+          );
+          return !r.isLeaf ? (
+            <Tooltip title="汇总科目，自动汇总下级明细，请在下方下级科目行录入">
+              {text}
+            </Tooltip>
+          ) : (
+            text
           );
         }
         const val = leafValues[r.id]?.opening ?? '';

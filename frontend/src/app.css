@@ -12,3 +12,8 @@
 .voucher-dir .ant-segmented-item:not(.ant-segmented-item-selected) {
   color: rgba(0, 0, 0, 0.35);
 }
+
+/* 期初余额汇总（上级）行底色 */
+.ib-parent-row > td {
+  background: #fafafa !important;
+}

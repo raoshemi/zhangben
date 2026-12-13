@@ -117,7 +117,7 @@ describe('InitialBalances 期初余额', () => {
     expect(screen.getAllByText('本年累计借方').length).toBeGreaterThan(0);
     expect(screen.getAllByText('年初余额').length).toBeGreaterThan(0);
     // 1000 - 200 + 50 = 借 850.00
-    expect(screen.getByText('借 850.00')).toBeInTheDocument();
+    expect(screen.getAllByText('借 850.00').length).toBeGreaterThan(0);
 
     // 试算平衡弹窗
     fireEvent.click(screen.getAllByRole('button', { name: '试算平衡' })[0]);
@@ -150,5 +150,81 @@ describe('InitialBalances 期初余额', () => {
         }),
       );
     });
+  }, 15000);
+
+  it('下级科目紧跟上级科目之后排列，且汇总科目自动汇总下级金额', async () => {
+    (api.get as jest.Mock).mockImplementation((url: string) => {
+      if (url === '/accounts/initial-balances') {
+        return Promise.resolve({
+          data: {
+            startPeriod: '2026-01',
+            needYear: false,
+            locked: false,
+            lockReason: null,
+            accounts: [
+              {
+                id: 1,
+                code: '1002',
+                name: '银行存款',
+                category: 'asset',
+                balanceSide: 'debit',
+                level: 1,
+                parentId: null,
+                isLeaf: false,
+                isActive: true,
+                auxFlags: ['cashflow'],
+                initialDebit: '0.00',
+                initialCredit: '0.00',
+              },
+              {
+                id: 2,
+                code: '1003',
+                name: '其他货币资金',
+                category: 'asset',
+                balanceSide: 'debit',
+                level: 1,
+                parentId: null,
+                isLeaf: true,
+                isActive: true,
+                auxFlags: [],
+                initialDebit: '0.00',
+                initialCredit: '0.00',
+              },
+              {
+                id: 3,
+                code: '100201',
+                name: '农行',
+                category: 'asset',
+                balanceSide: 'debit',
+                level: 2,
+                parentId: 1,
+                isLeaf: true,
+                isActive: true,
+                auxFlags: ['cashflow'],
+                initialDebit: '300.00',
+                initialCredit: '0.00',
+              },
+            ],
+            lines: [],
+          },
+        });
+      }
+      return Promise.resolve({ data: [] });
+    });
+
+    const { container } = render(
+      <MemoryRouter>
+        <InitialBalances />
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByText('农行')).toBeInTheDocument();
+    expect(screen.getByText('汇总')).toBeInTheDocument();
+    expect(screen.getAllByText('300.00').length).toBeGreaterThan(0);
+    const keys = Array.from(container.querySelectorAll('tbody tr[data-row-key]')).map((tr) =>
+      tr.getAttribute('data-row-key'),
+    );
+    // 1002 (id=1) -> 100201 农行 (id=3) -> 1003 (id=2)
+    expect(keys).toEqual(['1', '3', '2']);
   }, 15000);
 });

@@ -1108,6 +1108,14 @@ function AccountFormModal({
           message={`上级科目「${parent.code} ${parent.name}」的数据将转移到新科目，辅助核算、数量、外币设置继承上级且不可修改`}
         />
       )}
+      {!inherit && editor.mode === 'create' && parent?.isLeaf && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`新增下级后，「${parent.code} ${parent.name}」将变为汇总科目（仅用于汇总下级，不再直接录入期初/凭证${balanceAux(parent.auxFlags).length ? `，原挂的「${balanceAux(parent.auxFlags).map(labelOf).join('、')}」辅助核算也将清空` : ''}），请在新下级科目上录入。`}
+        />
+      )}
       {usage && usage.hasData && (
         <Alert
           type="info"
