@@ -404,19 +404,24 @@ export default function InitialBalances() {
     {
       title: '辅助核算',
       key: 'aux',
-      width: 150,
-      render: (_, r) =>
-        balanceAuxFlags(r).length ? (
+      width: 170,
+      render: (_, r) => {
+        const isCash = (r.auxFlags ?? []).includes('cashflow');
+        const balance = balanceAuxFlags(r);
+        return (
           <Space size={4} wrap>
-            {balanceAuxFlags(r).map((f) => (
+            {isCash && <Tag color="green">现金</Tag>}
+            {balance.map((f) => (
               <Tag key={f} color="blue">
                 {AUX_TYPE_LABEL[f] ?? f}
               </Tag>
             ))}
+            {!isCash && balance.length === 0 && (
+              <Typography.Text type="secondary">—</Typography.Text>
+            )}
           </Space>
-        ) : (
-          <Typography.Text type="secondary">—</Typography.Text>
-        ),
+        );
+      },
     },
   ];
 

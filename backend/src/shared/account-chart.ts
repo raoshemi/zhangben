@@ -36,7 +36,8 @@ export const enterpriseAccounts: SeedAccount[] = [
   { code: '1411', name: '周转材料', category: 'asset', side: 'debit' },
   { code: '1511', name: '长期股权投资', category: 'asset', side: 'debit' },
   { code: '1521', name: '投资性房地产', category: 'asset', side: 'debit' },
-  { code: '1601', name: '固定资产', category: 'asset', side: 'debit', aux: ['asset'] },
+  // 固定资产由「固定资产」模块按卡片管理，不作为辅助核算维度
+  { code: '1601', name: '固定资产', category: 'asset', side: 'debit' },
   { code: '1602', name: '累计折旧', category: 'asset', side: 'credit' },
   { code: '1603', name: '固定资产减值准备', category: 'asset', side: 'credit' },
   { code: '1604', name: '在建工程', category: 'asset', side: 'debit' },

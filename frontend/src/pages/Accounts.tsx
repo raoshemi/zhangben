@@ -39,14 +39,17 @@ export default function Accounts() {
 
   const openAux = (a: Account) => {
     setAuxTarget(a);
-    setAuxValues([...(a.auxFlags ?? [])]);
+    // 现金流量是「现金科目」标记，不在辅助核算里编辑；保存时保留
+    setAuxValues([...(a.auxFlags ?? [])].filter((x) => x !== 'cashflow'));
   };
 
   const saveAux = async () => {
     if (!auxTarget) return;
     setAuxSaving(true);
     try {
-      await api.patch(`/accounts/${auxTarget.id}`, { auxFlags: auxValues });
+      const keepCash = (auxTarget.auxFlags ?? []).includes('cashflow');
+      const flags = keepCash ? ['cashflow', ...auxValues] : auxValues;
+      await api.patch(`/accounts/${auxTarget.id}`, { auxFlags: flags });
       message.success('辅助核算设置已保存');
       setAuxTarget(null);
       reload();
@@ -132,23 +135,34 @@ export default function Accounts() {
     {
       title: '辅助核算',
       dataIndex: 'auxFlags',
-      width: 250,
-      render: (flags: string[], r: Account) => (
-        <Space size={4} wrap>
-          {(flags ?? []).length ? (
-            flags.map((f) => (
-              <Tag key={f} color="blue" style={{ marginInlineEnd: 0 }}>
-                {AUX_TYPE_LABEL[f] ?? (f === 'cashflow' ? '现金流量' : f)}
+      width: 280,
+      render: (flags: string[], r: Account) => {
+        const all = flags ?? [];
+        const isCash = all.includes('cashflow');
+        const balanceAux = all.filter((x) => x !== 'cashflow');
+        return (
+          <Space size={4} wrap>
+            {isCash && (
+              <Tag color="green" style={{ marginInlineEnd: 0 }}>
+                现金科目
               </Tag>
-            ))
-          ) : (
-            <Text type="secondary">—</Text>
-          )}
-          <Button size="small" type="link" onClick={() => openAux(r)}>
-            设置
-          </Button>
-        </Space>
-      ),
+            )}
+            {balanceAux.map((x) => (
+              <Tag key={x} color="blue" style={{ marginInlineEnd: 0 }}>
+                {AUX_TYPE_LABEL[x] ?? x}
+              </Tag>
+            ))}
+            {!isCash && balanceAux.length === 0 && (
+              <Text type="secondary">—</Text>
+            )}
+            {r.isLeaf && (
+              <Button size="small" type="link" onClick={() => openAux(r)}>
+                设置
+              </Button>
+            )}
+          </Space>
+        );
+      },
     },
     {
       title: '级次',
@@ -257,6 +271,11 @@ export default function Accounts() {
       >
         <div style={{ marginBottom: 12, color: '#8c8c8c' }}>
           勾选后，该科目在凭证分录与期初余额中可按对应维度录入明细。
+          {(auxTarget?.auxFlags ?? []).includes('cashflow') && (
+            <div style={{ marginTop: 4, color: '#389e0d' }}>
+              该科目同时是「现金科目」，现金流量在凭证分录上分配，不在此处设置。
+            </div>
+          )}
         </div>
         <Checkbox.Group
           options={ACCOUNT_AUX_OPTIONS}

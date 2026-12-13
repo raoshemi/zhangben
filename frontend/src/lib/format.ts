@@ -48,7 +48,11 @@ export const AUX_TYPE_LABEL: Record<string, string> = {
   inventory: '存货',
 };
 
-/** 科目可挂的辅助核算类型（含现金流量，金额型 + 流量型） */
+/**
+ * 科目可挂的辅助核算类型（只含余额维度）。
+ * 现金流量不是辅助核算：它由「现金科目」标记 + 凭证分录级流量项目负责，
+ * 与金蝶/用友一致（见 docs 调研结论）。
+ */
 export const ACCOUNT_AUX_OPTIONS: { value: string; label: string }[] = [
   { value: 'customer', label: '客户' },
   { value: 'supplier', label: '供应商' },
@@ -58,7 +62,6 @@ export const ACCOUNT_AUX_OPTIONS: { value: string; label: string }[] = [
   { value: 'bank', label: '银行账户' },
   { value: 'asset', label: '固定资产' },
   { value: 'inventory', label: '存货' },
-  { value: 'cashflow', label: '现金流量' },
 ];
 
 export const STANDARD_LABEL: Record<string, string> = {
