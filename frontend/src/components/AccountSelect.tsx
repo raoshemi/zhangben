@@ -11,6 +11,7 @@ interface AccountOption {
   label: string;
   code: string;
   name: string;
+  mnemonic?: string | null;
   category: string;
 }
 
@@ -68,6 +69,7 @@ export default function AccountSelect({
           label: `${a.code} ${a.name}`,
           code: a.code,
           name: a.name,
+          mnemonic: a.mnemonic,
           category: a.category,
         })),
     [accounts, onlyLeaf, hideInactive, value],
@@ -97,10 +99,12 @@ export default function AccountSelect({
         if (!q) return true;
         const code = String(option?.code ?? '').toLowerCase();
         const name = String(option?.name ?? '').toLowerCase();
+        const mnemonic = String(option?.mnemonic ?? '').toLowerCase();
         return (
           code.startsWith(q) ||
           code.includes(q) ||
           name.includes(q) ||
+          mnemonic.includes(q) ||
           `${code} ${name}`.includes(q)
         );
       }}

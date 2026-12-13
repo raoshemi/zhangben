@@ -231,7 +231,7 @@ export default function Currencies() {
         onCancel={() => setModalOpen(false)}
         onOk={() => void submit()}
         confirmLoading={submitting}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical">
           <Form.Item

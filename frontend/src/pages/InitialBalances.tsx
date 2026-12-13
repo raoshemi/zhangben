@@ -12,6 +12,7 @@ import {
   Table,
   Tabs,
   Tag,
+  Tooltip,
   Typography,
   message,
 } from 'antd';
@@ -54,6 +55,7 @@ interface AccountRow {
   parentId: number | null;
   isLeaf: boolean;
   isActive: boolean;
+  mnemonic?: string | null;
   auxFlags?: string[] | null;
   isQuantity?: boolean;
   unit?: string | null;
@@ -414,7 +416,11 @@ export default function InitialBalances() {
         if (activeTab !== 'all' && a.category !== activeTab) return false;
         if (onlyFilled && !hasVal) return false;
         if (q) {
-          return a.code.toLowerCase().includes(q) || a.name.toLowerCase().includes(q);
+          return (
+            a.code.toLowerCase().includes(q) ||
+            a.name.toLowerCase().includes(q) ||
+            (a.mnemonic ?? '').toLowerCase().includes(q)
+          );
         }
         return true;
       })
@@ -648,21 +654,13 @@ export default function InitialBalances() {
     {
       title: '科目名称',
       dataIndex: 'name',
-      width: 240,
-      render: (name: string, r) => {
-        const flags = balanceAuxFlags(r);
-        return (
-          <Space size={6} style={{ paddingLeft: Math.max(0, (r.level - 1) * 14) }}>
-            <Typography.Text strong={!r.isLeaf}>{name}</Typography.Text>
-            {flags.length > 0 && (
-              <Tag color="blue">{flags.map(labelOf).join('/')}</Tag>
-            )}
-            {r.isQuantity && <Tag color="cyan">数量({r.unit || '单位'})</Tag>}
-            {r.isForeign && <Tag color="purple">外币({r.currencyCode})</Tag>}
-            {!r.isActive && <Tag>停用</Tag>}
-          </Space>
-        );
-      },
+      width: 220,
+      render: (name: string, r) => (
+        <Space size={6} style={{ paddingLeft: Math.max(0, (r.level - 1) * 14) }}>
+          <Typography.Text strong={!r.isLeaf}>{name}</Typography.Text>
+          {!r.isActive && <Tag>停用</Tag>}
+        </Space>
+      ),
     },
     {
       title: '方向',
@@ -847,9 +845,16 @@ export default function InitialBalances() {
         if (!r.isLeaf || flags.length === 0) return null;
         const count = (auxLinesByAcct[r.id] ?? []).length;
         return (
-          <Button size="small" onClick={() => openAuxModal(r)}>
-            辅助核算{count > 0 ? ` (${count})` : ''}
-          </Button>
+          <Tooltip title={`维度：${flags.map(labelOf).join(' × ')}`}>
+            <Button
+              size="small"
+              type={count > 0 ? 'primary' : 'default'}
+              ghost={count > 0}
+              onClick={() => openAuxModal(r)}
+            >
+              辅助核算{count > 0 ? ` (${count})` : ''}
+            </Button>
+          </Tooltip>
         );
       },
     },
@@ -1004,6 +1009,50 @@ export default function InitialBalances() {
         />
       </Card>
 
+      <div
+        style={{
+          position: 'sticky',
+          bottom: 0,
+          zIndex: 10,
+          background: '#fff',
+          borderTop: '1px solid #f0f0f0',
+          padding: '12px 24px',
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          flexWrap: 'wrap',
+          gap: 12,
+        }}
+      >
+        <Space size={16} wrap>
+          <Typography.Text>
+            借方合计：<Typography.Text strong>{fmtMoney(centsToMoney(grandTotals.debitCents))}</Typography.Text>
+          </Typography.Text>
+          <Typography.Text>
+            贷方合计：<Typography.Text strong>{fmtMoney(centsToMoney(grandTotals.creditCents))}</Typography.Text>
+          </Typography.Text>
+          <Typography.Text type={grandTotals.diffCents === 0 ? 'secondary' : 'danger'}>
+            差额：{fmtMoney(centsToMoney(Math.abs(grandTotals.diffCents)))}
+          </Typography.Text>
+        </Space>
+        <Space>
+          <Button onClick={() => setTrialOpen(true)} disabled={!bookReady}>
+            试算平衡
+          </Button>
+          {!isReadOnly && (
+            <Button
+              type="primary"
+              icon={<SaveOutlined />}
+              loading={saving}
+              disabled={disabled || !bookReady}
+              onClick={() => void save()}
+            >
+              保存期初
+            </Button>
+          )}
+        </Space>
+      </div>
+
       {/* 辅助核算组合录入弹窗 */}
       <Modal
         title={
@@ -1016,7 +1065,7 @@ export default function InitialBalances() {
         onOk={confirmAuxModal}
         okButtonProps={{ disabled }}
         width={needYear ? 980 : 780}
-        destroyOnClose
+        destroyOnHidden
       >
         {auxModalAccount && (
           <div>

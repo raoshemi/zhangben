@@ -120,12 +120,12 @@ describe('InitialBalances 期初余额', () => {
     expect(screen.getByText('借 850.00')).toBeInTheDocument();
 
     // 试算平衡弹窗
-    fireEvent.click(screen.getByRole('button', { name: '试算平衡' }));
+    fireEvent.click(screen.getAllByRole('button', { name: '试算平衡' })[0]);
     expect(await screen.findByText('期初试算平衡')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /关\s*闭/ }));
 
     // 保存不平衡
-    fireEvent.click(screen.getByRole('button', { name: /保\s*存/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: /保\s*存/ })[0]);
     await waitFor(() => {
       expect(api.put).toHaveBeenCalledWith(
         '/accounts/initial-balances',

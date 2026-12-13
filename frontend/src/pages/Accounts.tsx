@@ -574,11 +574,10 @@ export default function Accounts() {
     {
       title: '辅助核算',
       dataIndex: 'auxFlags',
-      width: 220,
+      width: 200,
       render: (flags: string[]) => {
-        const isCash = (flags ?? []).includes(CASH_FLAG);
         const list = balanceAux(flags);
-        if (!isCash && list.length === 0) return <Text type="secondary">—</Text>;
+        if (list.length === 0) return <Text type="secondary">—</Text>;
         return (
           <Space size={4} wrap>
             {list.map((x) => (
@@ -586,14 +585,23 @@ export default function Accounts() {
                 {aux.labelOf(x)}
               </Tag>
             ))}
-            {isCash && (
-              <Tag color="green" style={{ marginInlineEnd: 0 }}>
-                现金
-              </Tag>
-            )}
           </Space>
         );
       },
+    },
+    {
+      title: '现金科目',
+      dataIndex: 'auxFlags',
+      width: 80,
+      align: 'center',
+      render: (flags: string[]) =>
+        (flags ?? []).includes(CASH_FLAG) ? (
+          <Tag color="green" style={{ marginInlineEnd: 0 }}>
+            是
+          </Tag>
+        ) : (
+          <Text type="secondary">—</Text>
+        ),
     },
     {
       title: '数量核算',
