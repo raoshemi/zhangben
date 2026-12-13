@@ -282,4 +282,26 @@ test.describe('回归验证', () => {
     await expect(page.getByText(/会计主管/)).toBeVisible();
     await expect(page.getByText(/打印日期/)).toBeVisible();
   });
+
+  test('会计科目可设置辅助核算（含银行账户/固定资产）', async ({ page }) => {
+    await login(page, 'admin', 'admin123');
+    await gotoMenu(page, '会计科目');
+    const row = page.locator('tbody tr[data-row-key]').first();
+    await row.getByRole('button', { name: /设\s*置/ }).click();
+    await expect(page.getByText(/设置辅助核算/)).toBeVisible();
+    const modal = page.locator('.ant-modal').filter({ hasText: '设置辅助核算' });
+    await expect(modal.getByText('银行账户')).toBeVisible();
+    await expect(modal.getByText('固定资产', { exact: true })).toBeVisible();
+    await modal.getByRole('button', { name: /取\s*消/ }).click();
+  });
+
+  test('新建账套只需起始期间（无固定结束时间）', async ({ page }) => {
+    await login(page, 'admin', 'admin123');
+    await gotoMenu(page, '账套管理');
+    await page.getByRole('button', { name: /新建账套/ }).click();
+    await expect(page.getByText('启用起始期间')).toBeVisible();
+    // 表头列名为「启用期间」，内容显示"起（归档时结束）"
+    await expect(page.getByRole('columnheader', { name: '启用期间' })).toBeVisible();
+    await page.getByRole('button', { name: /取\s*消/ }).last().click();
+  });
 });

@@ -1,12 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Key } from 'react';
-import { Alert, Button, Card, Empty, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Empty, Input, Modal, Select, Space, Table, Tag, Typography, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { SearchOutlined } from '@ant-design/icons';
 import PageHeader from '../components/PageHeader';
 import { useAccounts, type Account } from '../hooks/useAccounts';
 import { useBook } from '../context/BookContext';
-import { ACCOUNT_CATEGORY_COLOR, ACCOUNT_CATEGORY_LABEL, AUX_TYPE_LABEL } from '../lib/format';
+import api from '../api/client';
+import {
+  ACCOUNT_AUX_OPTIONS,
+  ACCOUNT_CATEGORY_COLOR,
+  ACCOUNT_CATEGORY_LABEL,
+  AUX_TYPE_LABEL,
+  errorMessage,
+} from '../lib/format';
 
 const { Text } = Typography;
 
@@ -26,6 +33,29 @@ export default function Accounts() {
   const [expandedKeys, setExpandedKeys] = useState<Key[]>([]);
 
   const { accounts, loading, error, reload } = useAccounts(bookId);
+  const [auxTarget, setAuxTarget] = useState<Account | null>(null);
+  const [auxValues, setAuxValues] = useState<string[]>([]);
+  const [auxSaving, setAuxSaving] = useState(false);
+
+  const openAux = (a: Account) => {
+    setAuxTarget(a);
+    setAuxValues([...(a.auxFlags ?? [])]);
+  };
+
+  const saveAux = async () => {
+    if (!auxTarget) return;
+    setAuxSaving(true);
+    try {
+      await api.patch(`/accounts/${auxTarget.id}`, { auxFlags: auxValues });
+      message.success('辅助核算设置已保存');
+      setAuxTarget(null);
+      reload();
+    } catch (e) {
+      message.error(errorMessage(e, '保存辅助核算失败'));
+    } finally {
+      setAuxSaving(false);
+    }
+  };
 
   // 默认展开所有汇总科目，让「一级 → 明细」的层级关系一眼可见
   useEffect(() => {
@@ -102,19 +132,23 @@ export default function Accounts() {
     {
       title: '辅助核算',
       dataIndex: 'auxFlags',
-      width: 220,
-      render: (flags: string[]) =>
-        flags.length ? (
-          <Space size={4} wrap>
-            {flags.map((f) => (
+      width: 250,
+      render: (flags: string[], r: Account) => (
+        <Space size={4} wrap>
+          {(flags ?? []).length ? (
+            flags.map((f) => (
               <Tag key={f} color="blue" style={{ marginInlineEnd: 0 }}>
                 {AUX_TYPE_LABEL[f] ?? (f === 'cashflow' ? '现金流量' : f)}
               </Tag>
-            ))}
-          </Space>
-        ) : (
-          <Text type="secondary">—</Text>
-        ),
+            ))
+          ) : (
+            <Text type="secondary">—</Text>
+          )}
+          <Button size="small" type="link" onClick={() => openAux(r)}>
+            设置
+          </Button>
+        </Space>
+      ),
     },
     {
       title: '级次',
@@ -211,6 +245,25 @@ export default function Accounts() {
           }}
         />
       </Card>
+      <Modal
+        title={`设置辅助核算：${auxTarget ? `${auxTarget.code} ${auxTarget.name}` : ''}`}
+        open={auxTarget != null}
+        onCancel={() => setAuxTarget(null)}
+        onOk={() => void saveAux()}
+        confirmLoading={auxSaving}
+        okText="保存"
+        cancelText="取消"
+        destroyOnHidden
+      >
+        <div style={{ marginBottom: 12, color: '#8c8c8c' }}>
+          勾选后，该科目在凭证分录与期初余额中可按对应维度录入明细。
+        </div>
+        <Checkbox.Group
+          options={ACCOUNT_AUX_OPTIONS}
+          value={auxValues}
+          onChange={(v) => setAuxValues(v as string[])}
+        />
+      </Modal>
     </div>
   );
 }

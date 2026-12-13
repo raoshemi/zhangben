@@ -34,7 +34,7 @@ interface BookFormValues {
   name: string;
   accountingStandard: string;
   baseCurrency?: string;
-  range: [Dayjs, Dayjs];
+  start: Dayjs;
 }
 
 export default function Books() {
@@ -72,8 +72,8 @@ export default function Books() {
         name: values.name,
         accountingStandard: values.accountingStandard,
         baseCurrency: values.baseCurrency || 'CNY',
-        startDate: values.range[0].startOf('month').format('YYYY-MM-DD'),
-        endDate: values.range[1].endOf('month').format('YYYY-MM-DD'),
+        startDate: values.start.startOf('month').format('YYYY-MM-DD'),
+        // 不传 endDate：账套不设固定结束时间，后端按 20 年生成期间，归档时才停止使用
       });
       message.success(`账套「${created.name}」已创建并切换`);
       setOpen(false);
@@ -140,10 +140,8 @@ export default function Books() {
         key: 'range',
         width: 220,
         render: (_, r) =>
-          r.startDate && r.endDate
-            ? `${dayjs(r.startDate).format('YYYY-MM-DD')} ~ ${dayjs(r.endDate).format(
-                'YYYY-MM-DD',
-              )}`
+          r.startDate
+            ? `${dayjs(r.startDate).format('YYYY-MM-DD')} 起（归档时结束）`
             : <Text type="secondary">—</Text>,
       },
       {
@@ -288,12 +286,12 @@ export default function Books() {
             <Input placeholder="CNY" maxLength={10} />
           </Form.Item>
           <Form.Item
-            name="range"
-            label="会计期间"
-            tooltip="按自然月自动生成期间；按月的起止日保存"
-            rules={[{ required: true, message: '请选择会计期间起止月份' }]}
+            name="start"
+            label="启用起始期间"
+            tooltip="账套建立后不设固定结束时间，会一直可用，直到你执行「归档」为止"
+            rules={[{ required: true, message: '请选择启用起始月份' }]}
           >
-            <DatePicker.RangePicker
+            <DatePicker
               picker="month"
               style={{ width: '100%' }}
               disabledDate={(d) => d.isBefore(dayjs('1900-01-01'), 'month')}

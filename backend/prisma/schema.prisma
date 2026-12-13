@@ -82,7 +82,7 @@ model Account {
   parent        Account? @relation("AccountChildren", fields: [parentId], references: [id])
   children      Account[] @relation("AccountChildren")
   isLeaf        Boolean  @default(true) @map("is_leaf")
-  auxFlags      Json?    @map("aux_flags") // ["customer","supplier","department","employee","project","cashflow"]
+  auxFlags      Json?    @map("aux_flags") // ["customer","supplier","department","employee","project","bank","asset","inventory","cashflow"]
   isQuantity    Boolean  @default(false) @map("is_quantity")
   isForeign     Boolean  @default(false) @map("is_foreign")
   initialDebit  Decimal  @default(0) @map("initial_debit") @db.Decimal(18, 2)
@@ -104,7 +104,7 @@ model AuxiliaryItem {
   id       Int   @id @default(autoincrement())
   bookId   Int   @map("book_id")
   book     AccountBook @relation(fields: [bookId], references: [id])
-  auxType  String   @map("aux_type") @db.VarChar(20) // customer|supplier|department|employee|project
+  auxType  String   @map("aux_type") @db.VarChar(20) // customer|supplier|department|employee|project|bank|asset|inventory
   code     String   @db.VarChar(50)
   name     String   @db.VarChar(100)
   isActive Boolean  @default(true) @map("is_active")

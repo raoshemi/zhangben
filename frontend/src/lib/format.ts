@@ -43,7 +43,23 @@ export const AUX_TYPE_LABEL: Record<string, string> = {
   department: '部门',
   employee: '职员',
   project: '项目',
+  bank: '银行账户',
+  asset: '固定资产',
+  inventory: '存货',
 };
+
+/** 科目可挂的辅助核算类型（含现金流量，金额型 + 流量型） */
+export const ACCOUNT_AUX_OPTIONS: { value: string; label: string }[] = [
+  { value: 'customer', label: '客户' },
+  { value: 'supplier', label: '供应商' },
+  { value: 'department', label: '部门' },
+  { value: 'employee', label: '职员' },
+  { value: 'project', label: '项目' },
+  { value: 'bank', label: '银行账户' },
+  { value: 'asset', label: '固定资产' },
+  { value: 'inventory', label: '存货' },
+  { value: 'cashflow', label: '现金流量' },
+];
 
 export const STANDARD_LABEL: Record<string, string> = {
   enterprise: '企业会计准则',

@@ -289,13 +289,19 @@ export class AccountsService {
   }
 
   async createBook(dto: CreateBookDto) {
+    const startDate = new Date(dto.startDate);
+    // 账套在建立时不设固定结束时间：未指定则给 20 年期间，
+    // 真正停止使用由「归档」动作决定（isActive=false）。
+    const endDate = dto.endDate
+      ? new Date(dto.endDate)
+      : new Date(startDate.getFullYear() + 20, 11, 31);
     const book = await this.prisma.accountBook.create({
       data: {
         name: dto.name,
         accountingStandard: dto.accountingStandard,
         baseCurrency: dto.baseCurrency ?? 'CNY',
-        startDate: new Date(dto.startDate),
-        endDate: new Date(dto.endDate),
+        startDate,
+        endDate,
       },
     });
     const chart =

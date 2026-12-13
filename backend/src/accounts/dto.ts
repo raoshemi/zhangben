@@ -26,8 +26,10 @@ export class CreateBookDto {
   @IsString()
   startDate: string;
 
+  /** 账套不设固定结束时间：不填则由后端按开始时间 +20 年生成期间，归档时才停止使用 */
+  @IsOptional()
   @IsString()
-  endDate: string;
+  endDate?: string;
 }
 
 export class UpdateBookDto {
@@ -160,7 +162,16 @@ export class CreateAuxiliaryDto {
   @IsInt()
   bookId: number;
 
-  @IsIn(['customer', 'supplier', 'department', 'employee', 'project'])
+  @IsIn([
+    'customer',
+    'supplier',
+    'department',
+    'employee',
+    'project',
+    'bank',
+    'asset',
+    'inventory',
+  ])
   auxType: string;
 
   @IsString()
