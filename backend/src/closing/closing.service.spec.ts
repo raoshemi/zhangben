@@ -57,6 +57,24 @@ function makePrisma() {
       findUnique: jest.fn().mockResolvedValue(null),
       upsert: jest.fn().mockResolvedValue({}),
     },
+    // 结转按「已记账分录 + 辅助组合」取数，这里用无辅助的分录模拟
+    accountBook: {
+      findUnique: jest
+        .fn()
+        .mockResolvedValue({ id: 1, startDate: new Date('2026-01-01') }),
+    },
+    voucherEntry: {
+      findMany: jest.fn().mockResolvedValue([
+        { accountId: 10, direction: 'credit', amount: D(5000), auxs: [] },
+        { accountId: 11, direction: 'debit', amount: D(3000), auxs: [] },
+      ]),
+    },
+    auxiliaryItem: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
+    openingBalanceAux: {
+      findMany: jest.fn().mockResolvedValue([]),
+    },
     voucher: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue({ id: 999, voucherType: '转', voucherNo: 4, source: 'closing', status: 'posted', entries: [{}, {}, {}] }),
