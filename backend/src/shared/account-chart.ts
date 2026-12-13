@@ -7,7 +7,7 @@ export interface SeedAccount {
   name: string;
   category: Category;
   side: Side;
-  aux?: string[]; // customer|supplier|department|employee|project|cashflow
+  aux?: string[]; // 预置标记（如 cashflow 现金科目；辅助核算项目默认不绑定，由用户按需启用）
   children?: SeedAccount[];
 }
 
@@ -17,20 +17,20 @@ export interface SeedAccount {
 export const enterpriseAccounts: SeedAccount[] = [
   // ---------- 资产类 ----------
   { code: '1001', name: '库存现金', category: 'asset', side: 'debit', aux: ['cashflow'] },
-  { code: '1002', name: '银行存款', category: 'asset', side: 'debit', aux: ['cashflow', 'bank'] },
-  { code: '1012', name: '其他货币资金', category: 'asset', side: 'debit', aux: ['cashflow', 'bank'] },
+  { code: '1002', name: '银行存款', category: 'asset', side: 'debit', aux: ['cashflow'] },
+  { code: '1012', name: '其他货币资金', category: 'asset', side: 'debit', aux: ['cashflow'] },
   { code: '1121', name: '应收票据', category: 'asset', side: 'debit' },
-  { code: '1122', name: '应收账款', category: 'asset', side: 'debit', aux: ['customer'] },
-  { code: '1123', name: '预付账款', category: 'asset', side: 'debit', aux: ['supplier'] },
+  { code: '1122', name: '应收账款', category: 'asset', side: 'debit' },
+  { code: '1123', name: '预付账款', category: 'asset', side: 'debit' },
   { code: '1131', name: '应收股利', category: 'asset', side: 'debit' },
   { code: '1132', name: '应收利息', category: 'asset', side: 'debit' },
-  { code: '1221', name: '其他应收款', category: 'asset', side: 'debit', aux: ['employee', 'department'] },
+  { code: '1221', name: '其他应收款', category: 'asset', side: 'debit' },
   { code: '1231', name: '坏账准备', category: 'asset', side: 'credit' },
   { code: '1401', name: '材料采购', category: 'asset', side: 'debit' },
   { code: '1402', name: '在途物资', category: 'asset', side: 'debit' },
-  { code: '1403', name: '原材料', category: 'asset', side: 'debit', aux: ['inventory'] },
+  { code: '1403', name: '原材料', category: 'asset', side: 'debit' },
   { code: '1404', name: '材料成本差异', category: 'asset', side: 'debit' },
-  { code: '1405', name: '库存商品', category: 'asset', side: 'debit', aux: ['inventory'] },
+  { code: '1405', name: '库存商品', category: 'asset', side: 'debit' },
   { code: '1407', name: '商品进销差价', category: 'asset', side: 'credit' },
   { code: '1408', name: '委托加工物资', category: 'asset', side: 'debit' },
   { code: '1411', name: '周转材料', category: 'asset', side: 'debit' },
@@ -53,8 +53,8 @@ export const enterpriseAccounts: SeedAccount[] = [
   // ---------- 负债类 ----------
   { code: '2001', name: '短期借款', category: 'liability', side: 'credit' },
   { code: '2201', name: '应付票据', category: 'liability', side: 'credit' },
-  { code: '2202', name: '应付账款', category: 'liability', side: 'credit', aux: ['supplier'] },
-  { code: '2203', name: '预收账款', category: 'liability', side: 'credit', aux: ['customer'] },
+  { code: '2202', name: '应付账款', category: 'liability', side: 'credit' },
+  { code: '2203', name: '预收账款', category: 'liability', side: 'credit' },
   {
     code: '2211',
     name: '应付职工薪酬',
@@ -94,7 +94,7 @@ export const enterpriseAccounts: SeedAccount[] = [
   },
   { code: '2231', name: '应付利息', category: 'liability', side: 'credit' },
   { code: '2232', name: '应付股利', category: 'liability', side: 'credit' },
-  { code: '2241', name: '其他应付款', category: 'liability', side: 'credit', aux: ['employee', 'supplier'] },
+  { code: '2241', name: '其他应付款', category: 'liability', side: 'credit' },
   { code: '2501', name: '长期借款', category: 'liability', side: 'credit' },
   { code: '2701', name: '长期应付款', category: 'liability', side: 'credit' },
   { code: '2801', name: '预计负债', category: 'liability', side: 'credit' },
@@ -181,20 +181,20 @@ export const enterpriseAccounts: SeedAccount[] = [
 export const smallAccounts: SeedAccount[] = [
   // 资产类
   { code: '1001', name: '库存现金', category: 'asset', side: 'debit', aux: ['cashflow'] },
-  { code: '1002', name: '银行存款', category: 'asset', side: 'debit', aux: ['cashflow', 'bank'] },
-  { code: '1012', name: '其他货币资金', category: 'asset', side: 'debit', aux: ['cashflow', 'bank'] },
+  { code: '1002', name: '银行存款', category: 'asset', side: 'debit', aux: ['cashflow'] },
+  { code: '1012', name: '其他货币资金', category: 'asset', side: 'debit', aux: ['cashflow'] },
   { code: '1101', name: '短期投资', category: 'asset', side: 'debit' },
   { code: '1121', name: '应收票据', category: 'asset', side: 'debit' },
-  { code: '1122', name: '应收账款', category: 'asset', side: 'debit', aux: ['customer'] },
-  { code: '1123', name: '预付账款', category: 'asset', side: 'debit', aux: ['supplier'] },
+  { code: '1122', name: '应收账款', category: 'asset', side: 'debit' },
+  { code: '1123', name: '预付账款', category: 'asset', side: 'debit' },
   { code: '1131', name: '应收股利', category: 'asset', side: 'debit' },
   { code: '1132', name: '应收利息', category: 'asset', side: 'debit' },
-  { code: '1221', name: '其他应收款', category: 'asset', side: 'debit', aux: ['employee'] },
+  { code: '1221', name: '其他应收款', category: 'asset', side: 'debit' },
   { code: '1401', name: '材料采购', category: 'asset', side: 'debit' },
   { code: '1402', name: '在途物资', category: 'asset', side: 'debit' },
-  { code: '1403', name: '原材料', category: 'asset', side: 'debit', aux: ['inventory'] },
+  { code: '1403', name: '原材料', category: 'asset', side: 'debit' },
   { code: '1404', name: '材料成本差异', category: 'asset', side: 'debit' },
-  { code: '1405', name: '库存商品', category: 'asset', side: 'debit', aux: ['inventory'] },
+  { code: '1405', name: '库存商品', category: 'asset', side: 'debit' },
   { code: '1407', name: '商品进销差价', category: 'asset', side: 'credit' },
   { code: '1408', name: '委托加工物资', category: 'asset', side: 'debit' },
   { code: '1411', name: '周转材料', category: 'asset', side: 'debit' },
@@ -216,13 +216,13 @@ export const smallAccounts: SeedAccount[] = [
   // 负债类
   { code: '2001', name: '短期借款', category: 'liability', side: 'credit' },
   { code: '2201', name: '应付票据', category: 'liability', side: 'credit' },
-  { code: '2202', name: '应付账款', category: 'liability', side: 'credit', aux: ['supplier'] },
-  { code: '2203', name: '预收账款', category: 'liability', side: 'credit', aux: ['customer'] },
+  { code: '2202', name: '应付账款', category: 'liability', side: 'credit' },
+  { code: '2203', name: '预收账款', category: 'liability', side: 'credit' },
   { code: '2211', name: '应付职工薪酬', category: 'liability', side: 'credit' },
   { code: '2221', name: '应交税费', category: 'liability', side: 'credit' },
   { code: '2231', name: '应付利息', category: 'liability', side: 'credit' },
   { code: '2232', name: '应付利润', category: 'liability', side: 'credit' },
-  { code: '2241', name: '其他应付款', category: 'liability', side: 'credit', aux: ['employee'] },
+  { code: '2241', name: '其他应付款', category: 'liability', side: 'credit' },
   { code: '2401', name: '递延收益', category: 'liability', side: 'credit' },
   { code: '2501', name: '长期借款', category: 'liability', side: 'credit' },
   { code: '2701', name: '长期应付款', category: 'liability', side: 'credit' },

@@ -191,8 +191,8 @@ test.describe('回归验证', () => {
     await login(page, 'admin', 'admin123');
     await gotoMenu(page, '期初余额');
     await expect(page.getByRole('heading', { name: '期初余额' })).toBeVisible();
-    await expect(page.getByText(/借方合计/)).toBeVisible();
-    await expect(page.getByText(/贷方合计/)).toBeVisible();
+    await expect(page.getByText(/借方合计/).first()).toBeVisible();
+    await expect(page.getByText(/贷方合计/).first()).toBeVisible();
     await expect(
       page.getByRole('columnheader', { name: '科目编码' }).first(),
     ).toBeVisible();
@@ -200,18 +200,47 @@ test.describe('回归验证', () => {
     expect(await page.locator('tbody tr[data-row-key]').count()).toBeGreaterThan(10);
   });
 
-  test('期初余额：辅助核算科目可录入明细（弹窗）', async ({ page }) => {
+  test('期初余额：辅助核算科目可录入明细（弹窗）', async ({ page, request }) => {
     await login(page, 'admin', 'admin123');
-    await gotoMenu(page, '期初余额');
-    const arRow = page
-      .locator('tbody tr[data-row-key]')
-      .filter({ hasText: '应收账款' })
-      .first();
-    await arRow.getByRole('button', { name: /辅助核算/ }).click();
-    await expect(
-      page.getByText(/辅助维度/).first(),
-    ).toBeVisible({ timeout: 8000 });
-    await page.getByRole('button', { name: /取\s*消/ }).click();
+    const token = await page.evaluate(() => localStorage.getItem('token'));
+    const booksRes = await request.get('/api/books', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const books = (await booksRes.json()) as { id: number }[];
+    const bookId = books[0].id;
+
+    // 默认不绑定辅助核算项目，这里创建一个临时测试科目启用「客户」辅助后验证弹窗再清理
+    const tempCode = '1199';
+    const accRes = await request.post('/api/accounts', {
+      headers: { Authorization: `Bearer ${token}` },
+      data: {
+        bookId,
+        code: tempCode,
+        name: 'E2E辅助测试应收',
+        category: 'asset',
+        balanceSide: 'debit',
+        auxFlags: ['customer'],
+      },
+    });
+    expect(accRes.ok()).toBeTruthy();
+    const tempAcc = (await accRes.json()) as { id: number };
+
+    try {
+      await gotoMenu(page, '期初余额');
+      const arRow = page
+        .locator('tbody tr[data-row-key]')
+        .filter({ hasText: 'E2E辅助测试应收' })
+        .first();
+      await arRow.getByRole('button', { name: /辅助核算/ }).click();
+      await expect(
+        page.getByText(/辅助维度/).first(),
+      ).toBeVisible({ timeout: 8000 });
+      await page.getByRole('button', { name: /取\s*消/ }).click();
+    } finally {
+      await request.delete(`/api/accounts/${tempAcc.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    }
   });
 
   test('无账套时：不弹遮罩、页面可访问、菜单自动展开并高亮', async ({ page }) => {

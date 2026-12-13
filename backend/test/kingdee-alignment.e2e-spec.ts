@@ -84,8 +84,20 @@ describe('金蝶对齐：辅助核算 / 科目 / 期初 (e2e)', () => {
       .send({ bookId, auxType: 'nope', name: 'x' }).expect(400);
   });
 
-  it('期初：年中建账显示本年累计；辅助科目按组合录入，组合须完整；允许暂存不平衡', async () => {
+  it('期初：默认不绑定辅助核算项目；手动启用后按组合录入，组合须完整；允许暂存不平衡', async () => {
     const ar = await byCode('1122');
+    const bank = await byCode('1002');
+    const other = await byCode('1221');
+    expect(ar.auxFlags).toEqual([]);
+    expect(bank.auxFlags).toEqual(['cashflow']);
+    expect(other.auxFlags).toEqual([]);
+
+    // 按需启用辅助核算项目
+    await http().patch(`/api/accounts/${ar.id}`).set(auth(token))
+      .send({ auxFlags: ['customer'] }).expect(200);
+    await http().patch(`/api/accounts/${other.id}`).set(auth(token))
+      .send({ auxFlags: ['employee', 'department'] }).expect(200);
+
     const init = (await http().get(`/api/accounts/initial-balances?bookId=${bookId}`).set(auth(token)).expect(200)).body;
     expect(init.needYear).toBe(true);
     expect(init.startPeriod).toBe('2026-07');
@@ -102,7 +114,6 @@ describe('金蝶对齐：辅助核算 / 科目 / 期初 (e2e)', () => {
     expect(save.body.totalDebit).toBe('300.00');
 
     // 1221 其他应收款 = 职员 + 部门：缺部门的明细行拒绝
-    const other = await byCode('1221');
     const emp = await http().post('/api/auxiliary').set(auth(token)).send({ bookId, auxType: 'employee', name: '张三' }).expect(201);
     await http().put('/api/accounts/initial-balances').set(auth(token)).send({
       bookId,

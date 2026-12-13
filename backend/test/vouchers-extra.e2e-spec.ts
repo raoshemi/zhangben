@@ -82,7 +82,12 @@ describe('凭证补强 e2e', () => {
     const customerId = auxRes.body.id;
 
     const accounts = await getAccounts(app);
-    const ar = acct(accounts, '1122'); // 应收账款（aux customer，叶子）
+    const ar = acct(accounts, '1122'); // 应收账款
+    await request(app.getHttpServer())
+      .patch(`/api/accounts/${ar.id}`)
+      .set(auth(token))
+      .send({ auxFlags: ['customer'] })
+      .expect(200);
     const revenue = acct(accounts, '6001');
     const bk = await login(app, 'bookkeeper', 'bookkeeper123');
     const createRes = await request(app.getHttpServer())
